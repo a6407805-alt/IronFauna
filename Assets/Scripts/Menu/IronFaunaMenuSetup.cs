@@ -8,11 +8,10 @@ using IronFauna.Core;
 namespace IronFauna.Menu
 {
     /// <summary>
-    /// Dedicated setup screens (owner 2026-11-22: "not the selector at the bottom left - when I click Tournament or
-    /// Fight I want a menu for it"):
-    ///  - TOURNAMENT CAMPAIGN: solo or 2-4 player local co-op (split screen, tag team), the 10-round gauntlet overview.
-    ///  - FIGHT (BRAWL): mode (8P free-for-all / 4v4 squad), a map selector with illustrated previews, local players,
-    ///    and online (offline / host / join with the host's IP).
+    /// Dedicated setup screens:
+    ///  - TOURNAMENT CAMPAIGN: solo, local 2-4P tag, or Online Lobby 10-round gauntlet.
+    ///  - CO-OP CAMPAIGN (7 ACTS) & FIGHT (BRAWL): 8P Free-For-All, 4v4 Squad Brawl, or 7-Act Co-Op Campaign,
+    ///    with Arena / Act selector, local split-screen, and Online Host/Join Lobby support.
     /// Built with MenuUI, coloured from IronFaunaPalette.
     /// </summary>
     public partial class IronFaunaMenuRoot
@@ -46,12 +45,34 @@ namespace IronFauna.Menu
             BrawlStageId.OrbitalDish, BrawlStageId.NeoMetroCity, BrawlStageId.RedwoodForest,
         };
 
+        private static readonly string[] CoopActLabels =
+        {
+            "ACT I: SCRAPYARD QUALIFIERS (SCRAP KING)",
+            "ACT II: BASALT MESA AMBUSH (MESA CRUSHER)",
+            "ACT III: REDWOOD TIMBERLAND (TIMBER COLOSSUS)",
+            "ACT IV: GLACIER TRENCH SIEGE (FROST JUGGERNAUT)",
+            "ACT V: NEO-METRO CITY (NEON ENFORCER)",
+            "ACT VI: FOUNDRY HEAVYWEIGHTS (CRUCIBLE ANVIL)",
+            "ACT VII: ORBITAL DISH (ORBITAL APEX)",
+        };
+
+        private static readonly BrawlStageId[] CoopActStages =
+        {
+            BrawlStageId.ScrapyardColosseum,
+            BrawlStageId.BasaltMesa,
+            BrawlStageId.RedwoodForest,
+            BrawlStageId.GlacierTrench,
+            BrawlStageId.NeoMetroCity,
+            BrawlStageId.FoundryCrucible,
+            BrawlStageId.OrbitalDish,
+        };
+
         private static string MapBlurb(BrawlStageId s)
         {
             switch (s)
             {
                 case BrawlStageId.FoundryCrucible: return "STEEL DECKS OVER MOLTEN SEAMS. SMOKESTACKS, GANTRIES AND EMBERS.";
-                case BrawlStageId.OrbitalDish: return "A RELAY DISH HIGH ABOVE THE PLANET. FALL OFF THE EDGE AND YOU'RE GONE.";
+                case BrawlStageId.OrbitalDish: return "A RELAY DISH HIGH ABOVE THE PLANET. HIT WALLS HARD AND STAND YOUR GROUND.";
                 case BrawlStageId.ScrapyardColosseum: return "A JUNK-BUILT ARENA RINGED BY STANDS. TYRE STACKS AND CAR HULKS FOR COVER.";
                 case BrawlStageId.GlacierTrench: return "SLICK ICE BETWEEN FROZEN SPIRES UNDER THE AURORA. MIND THE RIDGE.";
                 case BrawlStageId.NeoMetroCity: return "NEON STREETS AT NIGHT. SMASH THROUGH BUILDINGS AND PARKED CARS.";
@@ -62,12 +83,16 @@ namespace IronFauna.Menu
         }
 
         // tournament screen
-        private OptionGroup _tPlayers;
-        // brawl screen
+        private OptionGroup _tPlayers, _tOnline;
+        private GameObject _tIpRow;
+        private InputField _tIp;
+        private Text _tStartBtnText;
+        // brawl / campaign screen
         private OptionGroup _bMode, _bMap, _bPlayers, _bOnline;
         private RawImage _bPreview;
-        private Text _bPreviewName, _bPreviewBlurb, _bSummary;
-        private GameObject _bIpRow;
+        private Text _bPreviewName, _bPreviewBlurb, _bSummary, _bStartBtnText;
+        private GameObject _bIpRow, _bActRow;
+        private MenuUI.Cycler _bActCycler;
         private InputField _bIp;
 
         // ================================================================ screen switching
@@ -87,8 +112,17 @@ namespace IronFauna.Menu
             HideSetupScreens();
             _tournamentSetupCanvas.SetActive(true);
             _tPlayers.selected = Mathf.Clamp(_matchConfig.localPlayers - 1, 0, 3);
-            _tPlayers.Refresh();
-            RefreshPilotPickers(_tPilotPickers);
+            if (_tOnline != null) _tOnline.selected = (int)_matchConfig.netRole;
+            if (_tIp != null) _tIp.text = _matchConfig.joinCode;
+            RefreshTournamentSetup();
+        }
+
+        private void ShowCoopCampaignSetup()
+        {
+            _matchConfig.mode = BrawlGameMode.CoopCampaign;
+            _matchConfig.campaignAct = Mathf.Clamp(_matchConfig.campaignAct, 0, CoopActStages.Length - 1);
+            _matchConfig.stage = CoopActStages[_matchConfig.campaignAct];
+            ShowBrawlSetup();
         }
 
         private void ShowBrawlSetup()
@@ -99,12 +133,13 @@ namespace IronFauna.Menu
             _garageCanvas.SetActive(false);
             HideSetupScreens();
             _brawlSetupCanvas.SetActive(true);
-            if (_matchConfig.mode != BrawlGameMode.FreeForAll && _matchConfig.mode != BrawlGameMode.TeamBrawl)
-                _matchConfig.mode = BrawlGameMode.FreeForAll;
-            _bMode.selected = _matchConfig.mode == BrawlGameMode.TeamBrawl ? 1 : 0;
+            if (_matchConfig.mode == BrawlGameMode.TournamentCampaign) _matchConfig.mode = BrawlGameMode.FreeForAll;
+            _bMode.selected = _matchConfig.mode == BrawlGameMode.TeamBrawl ? 1
+                : _matchConfig.mode == BrawlGameMode.CoopCampaign ? 2 : 0;
             _bMap.selected = Mathf.Max(0, Array.IndexOf(MapOrder, _matchConfig.stage));
             _bPlayers.selected = Mathf.Clamp(_matchConfig.localPlayers - 1, 0, 3);
             _bOnline.selected = (int)_matchConfig.netRole;
+            if (_bIp != null) _bIp.text = _matchConfig.joinCode;
             RefreshBrawlSetup();
         }
 
@@ -193,10 +228,11 @@ namespace IronFauna.Menu
             return group;
         }
 
-        private static void ActionButton(Transform parent, string label, Color normal, UnityEngine.Events.UnityAction action, float height = 70f)
+        private static Button ActionButton(Transform parent, string label, Color normal, UnityEngine.Events.UnityAction action, float height = 70f)
         {
             var b = MenuUI.CreateButton(parent, label, 30, normal, IronFaunaPalette.OrangeJointCore, IronFaunaPalette.UiText, action);
             MenuUI.Size(b, height);
+            return b;
         }
 
         // ================================================================ TOURNAMENT setup
@@ -204,70 +240,122 @@ namespace IronFauna.Menu
         {
             var content = BuildSetupShell("TournamentSetupCanvas", "TOURNAMENT CAMPAIGN",
                 "10 ROUNDS  //  MINI-BOSS AT ROUND 5  //  THE GRAND MASTER AT ROUND 10",
-                IronFaunaPalette.CrimsonFront, out _tournamentSetupCanvas, 0.46f);
+                IronFaunaPalette.CrimsonFront, out _tournamentSetupCanvas, 0.48f);
 
             SectionLabel(content, "WHO'S FIGHTING?");
             _tPlayers = OptionRow(content,
                 new[] { "SOLO", "2P CO-OP", "3P CO-OP", "4P CO-OP" },
                 new[] { "1 V 1 EVERY ROUND", "SPLIT SCREEN TAG TEAM", "SPLIT SCREEN TAG TEAM", "SPLIT SCREEN TAG TEAM" },
-                92f, i => { _matchConfig.localPlayers = i + 1; RefreshPilotPickers(_tPilotPickers); });
+                84f, i => { _matchConfig.localPlayers = i + 1; RefreshTournamentSetup(); });
 
             SectionLabel(content, "PILOTS  (EACH PLAYER FIGHTS AS THEIR OWN SAVED ROBOT)");
             _tPilotPickers = BuildPilotPickers(content);
 
+            SectionLabel(content, "ONLINE CO-OP");
+            _tOnline = OptionRow(content,
+                new[] { "OFFLINE", "HOST GAME", "JOIN GAME" },
+                new[] { "LOCAL ONLY", "OPEN LOBBY FOR FRIENDS", "ENTER CODE OR IP" },
+                74f, i => { _matchConfig.netRole = (BrawlNetRole)i; RefreshTournamentSetup(); });
+
+            var tIpRow = MenuUI.NewRect(content, "TourneyJoinRow");
+            MenuUI.Size(tIpRow, 50f);
+            _tIpRow = tIpRow.gameObject;
+            var tIpLbl = MenuUI.Label(tIpRow, "CODE / IP", 19, IronFaunaPalette.UiTextDim, TextAnchor.MiddleLeft, FontStyle.Bold);
+            MenuUI.Place(tIpLbl.rectTransform, Vector2.zero, new Vector2(0.22f, 1f), Vector2.zero, Vector2.zero);
+            _tIp = BuildInputField(tIpRow, _matchConfig.joinCode);
+            MenuUI.Place((RectTransform)_tIp.transform, new Vector2(0.22f, 0f), new Vector2(0.75f, 1f), Vector2.zero, Vector2.zero);
+            _tIp.onValueChanged.AddListener(v =>
+            {
+                _matchConfig.joinCode = (v ?? "").Trim();
+            });
+
             SectionLabel(content, "THE GAUNTLET");
             var gauntlet = MenuUI.Panel(content, "Gauntlet", IronFaunaPalette.WithAlpha(IronFaunaPalette.DarkIron, 0.9f));
-            MenuUI.Size(gauntlet, 250f);
-            var gl = MenuUI.HStack(gauntlet.gameObject, 6f, 12);
+            MenuUI.Size(gauntlet, 190f);
+            var gl = MenuUI.HStack(gauntlet.gameObject, 6f, 10);
             gl.childForceExpandWidth = true;
             for (int r = 0; r < TournamentState.TotalRounds; r++)
             {
                 bool mini = r == TournamentState.MiniBossRound, gm = r == TournamentState.GrandMasterRound;
                 Color c = gm ? IronFaunaPalette.HazardYellow : mini ? IronFaunaPalette.OrangeJointCore : IronFaunaPalette.UiButton;
                 var cell = MenuUI.Panel(gauntlet.transform, "R" + (r + 1), IronFaunaPalette.Lerp(IronFaunaPalette.DarkIron, c, gm || mini ? 0.45f : 0.6f));
-                MenuUI.Size(cell, 220f, 0f, gm ? 1.6f : mini ? 1.3f : 1f);
-                var n = MenuUI.Label(cell.transform, (r + 1).ToString(), 44, gm || mini ? c : IronFaunaPalette.UiText, TextAnchor.MiddleCenter, FontStyle.Bold);
+                MenuUI.Size(cell, 170f, 0f, gm ? 1.6f : mini ? 1.3f : 1f);
+                var n = MenuUI.Label(cell.transform, (r + 1).ToString(), 40, gm || mini ? c : IronFaunaPalette.UiText, TextAnchor.MiddleCenter, FontStyle.Bold);
                 MenuUI.Place(n.rectTransform, new Vector2(0f, 0.45f), Vector2.one, Vector2.zero, Vector2.zero);
                 MenuUI.Fit(n, 14);
                 string tag = gm ? "GRAND\nMASTER" : mini ? "MINI\nBOSS" : BrawlTerrain.StageName(TournamentState.RoundStages[r]).Split(' ')[0];
-                var tl = MenuUI.Label(cell.transform, tag, 15, gm || mini ? c : IronFaunaPalette.UiTextDim, TextAnchor.UpperCenter, FontStyle.Bold);
+                var tl = MenuUI.Label(cell.transform, tag, 14, gm || mini ? c : IronFaunaPalette.UiTextDim, TextAnchor.UpperCenter, FontStyle.Bold);
                 MenuUI.Place(tl.rectTransform, Vector2.zero, new Vector2(1f, 0.45f), new Vector2(3f, 6f), new Vector2(-3f, 0f));
             }
 
             var info = MenuUI.Label(content,
                 "• DAMAGE CARRIES OVER FROM ROUND TO ROUND - A TORN-OFF ARM STAYS GONE UNTIL YOU PAY TO REPLACE IT.\n" +
-                "• EVERY HIT YOU LAND EARNS CREDITS. SPEND THEM IN THE REPAIR BAY ON REPAIRS, MODS - OR ILLEGAL MODS.\n" +
-                "• LOSE A ROUND AND YOU CAN REPAIR AND REMATCH IT.",
-                19, IronFaunaPalette.UiText, TextAnchor.UpperLeft, FontStyle.Bold);
-            MenuUI.Size(info, 110f);
+                "• EVERY HIT LANDED EARNS CREDITS FOR THE REPAIR BAY. ONLINE FRIENDS APPEAR IN THE WAITING LOBBY.",
+                18, IronFaunaPalette.UiText, TextAnchor.UpperLeft, FontStyle.Bold);
+            MenuUI.Size(info, 76f);
 
-            MenuUI.Spacer(content, 0f, flexible: true).GetComponent<LayoutElement>().minHeight = 12f;
-            ActionButton(content, "START TOURNAMENT", IronFaunaPalette.CrimsonFront, StartTournamentCampaign);
+            MenuUI.Spacer(content, 0f, flexible: true).GetComponent<LayoutElement>().minHeight = 10f;
+            var startBtn = ActionButton(content, "START TOURNAMENT", IronFaunaPalette.CrimsonFront, StartTournamentCampaign);
+            _tStartBtnText = startBtn.GetComponentInChildren<Text>();
             ActionButton(content, "BACK", IronFaunaPalette.UiButton, ShowTitle, 56f);
             _tournamentSetupCanvas.SetActive(false);
         }
 
-        // ================================================================ BRAWL setup
+        private void RefreshTournamentSetup()
+        {
+            if (_tPlayers == null) return;
+            _tPlayers.Refresh();
+            _tOnline?.Refresh();
+            if (_tIpRow != null) _tIpRow.SetActive(_matchConfig.netRole == BrawlNetRole.Client);
+            RefreshPilotPickers(_tPilotPickers);
+            if (_tStartBtnText != null)
+            {
+                _tStartBtnText.text = _matchConfig.netRole == BrawlNetRole.Host ? "OPEN TOURNAMENT LOBBY"
+                    : _matchConfig.netRole == BrawlNetRole.Client ? "JOIN TOURNAMENT LOBBY"
+                    : "START TOURNAMENT";
+            }
+        }
+
+        // ================================================================ BRAWL & CO-OP CAMPAIGN setup
         private void BuildBrawlSetup()
         {
-            var content = BuildSetupShell("BrawlSetupCanvas", "FIGHT  //  BRAWL",
-                "PICK A MODE, AN ARENA AND WHO'S PLAYING",
+            var content = BuildSetupShell("BrawlSetupCanvas", "FIGHT  //  BRAWL & CO-OP",
+                "PICK A MODE, AN ARENA OR CAMPAIGN ACT, AND WHO'S PLAYING",
                 IronFaunaPalette.CyanEnergy, out _brawlSetupCanvas, 0.62f);
 
             SectionLabel(content, "MODE");
             _bMode = OptionRow(content,
-                new[] { "8-PLAYER FREE-FOR-ALL", "4v4 SQUAD BRAWL" },
-                new[] { "EVERY ROBOT FOR ITSELF - LAST ONE STANDING WINS", "TWO TEAMS OF FOUR - WIPE THE OTHER SQUAD" },
-                86f, i => { _matchConfig.mode = i == 1 ? BrawlGameMode.TeamBrawl : BrawlGameMode.FreeForAll; RefreshBrawlSetup(); });
+                new[] { "8-PLAYER FREE-FOR-ALL", "4v4 SQUAD BRAWL", "7-ACT CO-OP CAMPAIGN" },
+                new[] { "EVERY ROBOT FOR ITSELF", "TWO TEAMS OF FOUR", "ALLIES VS 7 ACTS + BOSSES" },
+                82f, i =>
+                {
+                    _matchConfig.mode = i == 1 ? BrawlGameMode.TeamBrawl
+                        : i == 2 ? BrawlGameMode.CoopCampaign
+                        : BrawlGameMode.FreeForAll;
+                    if (_matchConfig.mode == BrawlGameMode.CoopCampaign)
+                    {
+                        _matchConfig.campaignAct = Mathf.Clamp(_matchConfig.campaignAct, 0, CoopActStages.Length - 1);
+                        _matchConfig.stage = CoopActStages[_matchConfig.campaignAct];
+                        _bMap.selected = Mathf.Max(0, Array.IndexOf(MapOrder, _matchConfig.stage));
+                    }
+                    RefreshBrawlSetup();
+                });
+
+            // Campaign Act Selector (shown when Mode == CoopCampaign)
+            var actRow = MenuUI.NewRect(content, "CoopActRow");
+            MenuUI.Size(actRow, 48f);
+            MenuUI.VStack(actRow.gameObject, 0f, 0);
+            _bActRow = actRow.gameObject;
+            _bActCycler = MenuUI.CreateCycler(actRow, "CAMPAIGN ACT", () => CycleCampaignAct(-1), () => CycleCampaignAct(1));
 
             SectionLabel(content, "ARENA");
             // map tiles (left) + big preview (right)
             var mapRow = MenuUI.NewRect(content, "MapRow");
-            MenuUI.Size(mapRow, 330f);
+            MenuUI.Size(mapRow, 310f);
             var tiles = MenuUI.NewRect(mapRow, "Tiles");
             MenuUI.Place(tiles, Vector2.zero, new Vector2(0.56f, 1f), Vector2.zero, new Vector2(-8f, 0f));
             var grid = tiles.gameObject.AddComponent<GridLayoutGroup>();
-            grid.cellSize = new Vector2(150f, 104f);
+            grid.cellSize = new Vector2(150f, 98f);
             grid.spacing = new Vector2(8f, 8f);
             grid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
             grid.constraintCount = 4;
@@ -280,6 +368,11 @@ namespace IronFauna.Menu
                 {
                     _bMap.selected = idx;
                     _matchConfig.stage = MapOrder[idx];
+                    if (_matchConfig.mode == BrawlGameMode.CoopCampaign)
+                    {
+                        int found = Array.IndexOf(CoopActStages, _matchConfig.stage);
+                        if (found >= 0) _matchConfig.campaignAct = found;
+                    }
                     _bMap.Refresh();
                     RefreshBrawlSetup();
                 });
@@ -306,38 +399,35 @@ namespace IronFauna.Menu
             _bPreview.transform.SetParent(previewPanel.transform, false);
             _bPreview.raycastTarget = false;
             MenuUI.Place(_bPreview.rectTransform, new Vector2(0f, 0.32f), Vector2.one, new Vector2(8f, 0f), new Vector2(-8f, -8f));
-            _bPreviewName = MenuUI.Label(previewPanel.transform, "", 26, IronFaunaPalette.UiText, TextAnchor.MiddleLeft, FontStyle.Bold);
+            _bPreviewName = MenuUI.Label(previewPanel.transform, "", 24, IronFaunaPalette.UiText, TextAnchor.MiddleLeft, FontStyle.Bold);
             MenuUI.Place(_bPreviewName.rectTransform, new Vector2(0f, 0.20f), new Vector2(1f, 0.32f), new Vector2(12f, 0f), new Vector2(-8f, 0f));
             MenuUI.Fit(_bPreviewName, 12);
-            _bPreviewBlurb = MenuUI.Label(previewPanel.transform, "", 15, IronFaunaPalette.UiTextDim, TextAnchor.UpperLeft, FontStyle.Bold);
+            _bPreviewBlurb = MenuUI.Label(previewPanel.transform, "", 14, IronFaunaPalette.UiTextDim, TextAnchor.UpperLeft, FontStyle.Bold);
             MenuUI.Place(_bPreviewBlurb.rectTransform, Vector2.zero, new Vector2(1f, 0.20f), new Vector2(12f, 6f), new Vector2(-8f, 0f));
 
             SectionLabel(content, "PLAYERS ON THIS PC");
             _bPlayers = OptionRow(content,
                 new[] { "SOLO", "2P SPLIT", "3P SPLIT", "4P SPLIT" },
-                new[] { "YOU + 7 BOTS", "SPLIT SCREEN", "SPLIT SCREEN", "SPLIT SCREEN" },
-                76f, i => { _matchConfig.localPlayers = i + 1; RefreshBrawlSetup(); });
+                new[] { "YOU + AI / ONLINE", "SPLIT SCREEN", "SPLIT SCREEN", "SPLIT SCREEN" },
+                72f, i => { _matchConfig.localPlayers = i + 1; RefreshBrawlSetup(); });
             _bPilotPickers = BuildPilotPickers(content);
 
             SectionLabel(content, "ONLINE");
             _bOnline = OptionRow(content,
                 new[] { "OFFLINE", "HOST GAME", "JOIN GAME" },
-                new[] { "BOTS FILL THE ARENA", "FRIENDS JOIN WITH A CODE", "TYPE A FRIEND'S CODE" },
-                76f, i => { _matchConfig.netRole = (BrawlNetRole)i; RefreshBrawlSetup(); });
+                new[] { "BOTS FILL THE ARENA", "OPEN LOBBY FOR FRIENDS", "JOIN WITH CODE OR IP" },
+                72f, i => { _matchConfig.netRole = (BrawlNetRole)i; RefreshBrawlSetup(); });
 
-            // join code (only for JOIN): the host sees it at the top of their screen once the fight starts
             var ipRow = MenuUI.NewRect(content, "JoinCodeRow");
-            MenuUI.Size(ipRow, 52f);
+            MenuUI.Size(ipRow, 50f);
             _bIpRow = ipRow.gameObject;
-            var ipLbl = MenuUI.Label(ipRow, "JOIN CODE", 20, IronFaunaPalette.UiTextDim, TextAnchor.MiddleLeft, FontStyle.Bold);
-            MenuUI.Place(ipLbl.rectTransform, Vector2.zero, new Vector2(0.2f, 1f), Vector2.zero, Vector2.zero);
+            var ipLbl = MenuUI.Label(ipRow, "CODE / IP", 19, IronFaunaPalette.UiTextDim, TextAnchor.MiddleLeft, FontStyle.Bold);
+            MenuUI.Place(ipLbl.rectTransform, Vector2.zero, new Vector2(0.20f, 1f), Vector2.zero, Vector2.zero);
             _bIp = BuildInputField(ipRow, _matchConfig.joinCode);
-            _bIp.characterLimit = 12;
-            _bIp.characterValidation = InputField.CharacterValidation.Alphanumeric;
-            MenuUI.Place((RectTransform)_bIp.transform, new Vector2(0.2f, 0f), new Vector2(0.6f, 1f), Vector2.zero, Vector2.zero);
+            MenuUI.Place((RectTransform)_bIp.transform, new Vector2(0.20f, 0f), new Vector2(0.75f, 1f), Vector2.zero, Vector2.zero);
             _bIp.onValueChanged.AddListener(v =>
             {
-                _matchConfig.joinCode = (v ?? "").Trim().ToUpperInvariant();
+                _matchConfig.joinCode = (v ?? "").Trim();
                 RefreshBrawlSetup();
             });
 
@@ -346,9 +436,19 @@ namespace IronFauna.Menu
             MenuUI.Fit(_bSummary, 10, 0.98f);
 
             MenuUI.Spacer(content, 0f, flexible: true).GetComponent<LayoutElement>().minHeight = 8f;
-            ActionButton(content, "START FIGHT", IronFaunaPalette.CrimsonFront, StartBrawl);
+            var bStart = ActionButton(content, "START FIGHT", IronFaunaPalette.CrimsonFront, StartBrawl);
+            _bStartBtnText = bStart.GetComponentInChildren<Text>();
             ActionButton(content, "BACK", IronFaunaPalette.UiButton, ShowTitle, 56f);
             _brawlSetupCanvas.SetActive(false);
+        }
+
+        private void CycleCampaignAct(int delta)
+        {
+            int n = CoopActStages.Length;
+            _matchConfig.campaignAct = ((_matchConfig.campaignAct + delta) % n + n) % n;
+            _matchConfig.stage = CoopActStages[_matchConfig.campaignAct];
+            _bMap.selected = Mathf.Max(0, Array.IndexOf(MapOrder, _matchConfig.stage));
+            RefreshBrawlSetup();
         }
 
         private static InputField BuildInputField(Transform parent, string value)
@@ -357,15 +457,17 @@ namespace IronFauna.Menu
             var bg = rt.gameObject.AddComponent<Image>();
             bg.color = IronFaunaPalette.DarkIron;
             var field = rt.gameObject.AddComponent<InputField>();
-            var text = MenuUI.Label(rt, "", 22, IronFaunaPalette.UiText, TextAnchor.MiddleLeft, FontStyle.Bold);
+            var text = MenuUI.Label(rt, "", 20, IronFaunaPalette.UiText, TextAnchor.MiddleLeft, FontStyle.Bold);
             MenuUI.Place(text.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 2f), new Vector2(-12f, -2f));
             text.supportRichText = false;
-            var ph = MenuUI.Label(rt, "127.0.0.1", 22, IronFaunaPalette.UiTextDim, TextAnchor.MiddleLeft, FontStyle.Italic);
+            var ph = MenuUI.Label(rt, "JOIN CODE OR IP (E.G. K7QX2M OR 192.168.1.5)", 17, IronFaunaPalette.UiTextDim, TextAnchor.MiddleLeft, FontStyle.Italic);
             MenuUI.Place(ph.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 2f), new Vector2(-12f, -2f));
+            MenuUI.Fit(ph, 10);
             field.textComponent = text;
             field.placeholder = ph;
             field.targetGraphic = bg;
-            field.characterLimit = 64;
+            field.characterLimit = 48;
+            field.characterValidation = InputField.CharacterValidation.None;
             field.text = value;
             return field;
         }
@@ -378,14 +480,14 @@ namespace IronFauna.Menu
         {
             var list = new List<PilotPicker>();
             var row = MenuUI.NewRect(parent, "PilotPickers");
-            MenuUI.Size(row, 52f);
+            MenuUI.Size(row, 50f);
             var h = MenuUI.HStack(row.gameObject, 10f, 0);
             h.childForceExpandWidth = true;
             for (int slot = 0; slot < 4; slot++)
             {
                 int s = slot;
                 var cell = MenuUI.Panel(row, "Pilot_P" + (slot + 1), IronFaunaPalette.WithAlpha(IronFaunaPalette.DarkIron, 0.9f));
-                MenuUI.Size(cell, 52f, 0f, 1f);
+                MenuUI.Size(cell, 50f, 0f, 1f);
                 var prev = MenuUI.CreateButton(cell.transform, "<", 20, IronFaunaPalette.UiButton, IronFaunaPalette.UiSelect, IronFaunaPalette.UiText, () => CycleSlotPilot(s, -1));
                 MenuUI.Place((RectTransform)prev.transform, Vector2.zero, new Vector2(0f, 1f), Vector2.zero, new Vector2(36f, 0f));
                 var next = MenuUI.CreateButton(cell.transform, ">", 20, IronFaunaPalette.UiButton, IronFaunaPalette.UiSelect, IronFaunaPalette.UiText, () => CycleSlotPilot(s, 1));
@@ -428,19 +530,43 @@ namespace IronFauna.Menu
             _bMap.Refresh();
             _bPlayers.Refresh();
             _bOnline.Refresh();
+
+            bool isCoop = _matchConfig.mode == BrawlGameMode.CoopCampaign;
+            if (_bActRow != null) _bActRow.SetActive(isCoop);
+            if (isCoop && _bActCycler != null)
+            {
+                int act = Mathf.Clamp(_matchConfig.campaignAct, 0, CoopActLabels.Length - 1);
+                _matchConfig.stage = CoopActStages[act];
+                _bMap.selected = Mathf.Max(0, Array.IndexOf(MapOrder, _matchConfig.stage));
+                _bMap.Refresh();
+                int best = PlayerPrefs.GetInt("IronFauna.CoopMaxAct", 0);
+                string clr = act <= best ? "" : " [NEW]";
+                _bActCycler.Value.text = CoopActLabels[act] + clr;
+            }
+
             var stage = MapOrder[Mathf.Clamp(_bMap.selected, 0, MapOrder.Length - 1)];
             _matchConfig.stage = stage;
             if (_bPreview != null) _bPreview.texture = BrawlStageLook.PreviewTexture(stage);
-            if (_bPreviewName != null) _bPreviewName.text = BrawlTerrain.StageName(stage);
+            if (_bPreviewName != null) _bPreviewName.text = isCoop ? CoopActLabels[Mathf.Clamp(_matchConfig.campaignAct, 0, CoopActLabels.Length - 1)] : BrawlTerrain.StageName(stage);
             if (_bPreviewBlurb != null) _bPreviewBlurb.text = MapBlurb(stage);
             if (_bIpRow != null) _bIpRow.SetActive(_matchConfig.netRole == BrawlNetRole.Client);
             RefreshPilotPickers(_bPilotPickers);
 
-            string mode = _matchConfig.mode == BrawlGameMode.TeamBrawl ? "4v4 SQUAD BRAWL" : "8P FREE-FOR-ALL";
+            if (_bStartBtnText != null)
+            {
+                _bStartBtnText.text = _matchConfig.netRole == BrawlNetRole.Host ? "OPEN ONLINE LOBBY"
+                    : _matchConfig.netRole == BrawlNetRole.Client ? "JOIN ONLINE LOBBY"
+                    : isCoop ? "START CO-OP CAMPAIGN"
+                    : "START FIGHT";
+            }
+
+            string mode = isCoop ? $"7-ACT CO-OP CAMPAIGN (ACT {_matchConfig.campaignAct + 1}/7)"
+                : _matchConfig.mode == BrawlGameMode.TeamBrawl ? "4v4 SQUAD BRAWL"
+                : "8P FREE-FOR-ALL";
             string who = _matchConfig.localPlayers == 1 ? "SOLO" : $"{_matchConfig.localPlayers} PLAYERS SPLIT SCREEN";
-            string net = _matchConfig.netRole == BrawlNetRole.Host ? "HOSTING (YOUR JOIN CODE SHOWS IN THE FIGHT)"
+            string net = _matchConfig.netRole == BrawlNetRole.Host ? "HOSTING (OPENS WAITING LOBBY WITH JOIN CODE)"
                 : _matchConfig.netRole == BrawlNetRole.Client
-                    ? (string.IsNullOrEmpty(_matchConfig.joinCode) ? "TYPE THE HOST'S JOIN CODE" : $"JOINING {_matchConfig.joinCode} (THE HOST PICKS MODE + MAP)")
+                    ? (string.IsNullOrEmpty(_matchConfig.joinCode) ? "TYPE THE HOST'S JOIN CODE OR IP" : $"JOINING {_matchConfig.joinCode} (HOST CONTROLS LOBBY)")
                     : "OFFLINE";
             if (_bSummary != null) _bSummary.text = $"{mode}  //  {BrawlTerrain.StageName(stage)}  //  {who}  //  {net}";
         }

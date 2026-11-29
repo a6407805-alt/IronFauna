@@ -659,10 +659,68 @@ namespace IronFauna.Brawl
             normal.Apply(true, true);
         }
 
+        public static Color CurrentDustColor = P.MesaDust;
+
+        private sealed class ArenaLightFlash : MonoBehaviour
+        {
+            private readonly List<(Light light, float baseIntensity)> _lights = new List<(Light, float)>();
+            private float _boost;
+            private float _duration;
+            private float _t;
+
+            public void Capture(Transform root)
+            {
+                _lights.Clear();
+                foreach (var l in root.GetComponentsInChildren<Light>())
+                {
+                    if (l != null && l.type != LightType.Directional) _lights.Add((l, l.intensity));
+                }
+            }
+
+            public void Pulse(float mult, float duration)
+            {
+                _boost = Mathf.Max(_boost, mult);
+                _duration = Mathf.Max(_duration, duration);
+                _t = _duration;
+            }
+
+            private void Update()
+            {
+                if (_t <= 0f) return;
+                _t -= Time.unscaledDeltaTime;
+                float k = _duration > 0f ? Mathf.Clamp01(_t / _duration) : 0f;
+                float factor = Mathf.Lerp(1f, _boost, k);
+                for (int i = 0; i < _lights.Count; i++)
+                {
+                    var (l, baseInt) = _lights[i];
+                    if (l != null) l.intensity = baseInt * factor;
+                }
+                if (_t <= 0f) _boost = 1f;
+            }
+        }
+
+        private static ArenaLightFlash _arenaFlash;
+
+        public static void FlashArenaLights(float boost = 1.85f, float duration = 0.45f)
+        {
+            if (_arenaFlash != null) _arenaFlash.Pulse(boost, duration);
+        }
+
         // ================================================================== sky, light, fog, post
         /// <summary>Sun, fill, ambient, fog, skybox, post-processing and a reflection probe for the stage.</summary>
         public static void ApplyLighting(Transform arena, BrawlStageId stage, IEnumerable<Camera> cameras, float top)
         {
+            switch (stage)
+            {
+                case BrawlStageId.FoundryCrucible: CurrentDustColor = P.Lerp(P.FoundryPlate, P.FoundryMolten, 0.35f); break;
+                case BrawlStageId.OrbitalDish: CurrentDustColor = P.OrbitalPanel; break;
+                case BrawlStageId.GlacierTrench: CurrentDustColor = P.GlacierSnow; break;
+                case BrawlStageId.NeoMetroCity: CurrentDustColor = P.Lerp(P.CityAsphalt, P.CitySkyHorizon, 0.45f); break;
+                case BrawlStageId.RedwoodForest: CurrentDustColor = P.ForestLitter; break;
+                case BrawlStageId.ScrapyardColosseum:
+                case BrawlStageId.WrestlingRing: CurrentDustColor = P.ScrapyardSand; break;
+                default: CurrentDustColor = P.MesaDust; break;
+            }
             var look = Get(stage);
             Quaternion sunRot = Quaternion.Euler(look.sunPitch, look.sunYaw, 0f);
 
@@ -698,6 +756,9 @@ namespace IronFauna.Brawl
             RenderSettings.fogColor = look.fog;
             RenderSettings.fogStartDistance = look.fogStart;
             RenderSettings.fogEndDistance = look.fogEnd;
+
+            _arenaFlash = arena.gameObject.AddComponent<ArenaLightFlash>();
+            _arenaFlash.Capture(arena);
 
             Material sky = SkyMaterial(stage, look, -(sunRot * Vector3.forward));
             if (sky != null) RenderSettings.skybox = sky;

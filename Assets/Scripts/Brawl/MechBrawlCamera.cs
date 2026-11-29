@@ -38,6 +38,16 @@ namespace IronFauna.Brawl
             if (player == null) return;
             if (!_snapped) _yaw = player.ghost.transform.eulerAngles.y;
             float dt = Mathf.Max(Time.unscaledDeltaTime, 1e-4f);
+
+            // Optional lock-on toggle (MMB or L on keyboard, Select/View on controller)
+            if (playerIndex == 0)
+            {
+                bool toggle = (Mouse.current != null && Mouse.current.middleButton.wasPressedThisFrame)
+                    || (Keyboard.current != null && Keyboard.current.lKey.wasPressedThisFrame);
+                if (toggle) lockOn = !lockOn;
+            }
+            var padCheck = playerIndex < Gamepad.all.Count ? Gamepad.all[playerIndex] : null;
+            if (padCheck != null && padCheck.selectButton.wasPressedThisFrame) lockOn = !lockOn;
             Vector3 a = player.Position;
             a.y = 0f;
             // frame the locked-on opponent while squared up; otherwise sit behind where the mech is heading
@@ -71,7 +81,7 @@ namespace IronFauna.Brawl
                 Gamepad pad = playerIndex < pads.Count ? pads[playerIndex] : null;
                 if (pad != null && pad.rightStick.ReadValue().sqrMagnitude > 0.02f)
                 {
-                    _yaw += pad.rightStick.ReadValue().x * 140f * dt;
+                    _yaw += pad.rightStick.ReadValue().x * 150f * IronFauna.Core.GameSettings.MouseSensitivity * dt;
                 }
                 else if (Mathf.Abs(mouseDelta) < 0.01f && target != null && player.ghost != null)
                 {

@@ -21,7 +21,7 @@ namespace IronFauna.Core
         /// </summary>
         public static bool Realistic = true;
 
-        public static Material Get(Color baseColor, bool emissive)
+        public static Material Get(Color baseColor, bool emissive, bool runtimeOnly = false)
         {
             string hex = ColorUtility.ToHtmlStringRGB(baseColor);
             string key = emissive ? $"IF_Mat_{hex}_Emissive" : $"IF_Mat_{hex}";
@@ -29,24 +29,27 @@ namespace IronFauna.Core
 
             Material mat = null;
 #if UNITY_EDITOR
-            string assetPath = $"Assets/Materials/{key}.mat";
-            mat = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>(assetPath);
-            Shader surface = SurfaceShader();
-            if (mat != null && surface != null)
+            if (!runtimeOnly)
             {
-                // Bring saved materials onto the current look (shader and surface values).
-                if (mat.shader != surface) mat.shader = surface;
-                Configure(mat, baseColor, emissive);
-                if (!Application.isPlaying) UnityEditor.EditorUtility.SetDirty(mat);
-            }
-            if (mat == null && !Application.isPlaying)
-            {
-                if (!UnityEditor.AssetDatabase.IsValidFolder("Assets/Materials"))
+                string assetPath = $"Assets/Materials/{key}.mat";
+                mat = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>(assetPath);
+                Shader surface = SurfaceShader();
+                if (mat != null && surface != null)
                 {
-                    UnityEditor.AssetDatabase.CreateFolder("Assets", "Materials");
+                    // Bring saved materials onto the current look (shader and surface values).
+                    if (mat.shader != surface) mat.shader = surface;
+                    Configure(mat, baseColor, emissive);
+                    if (!Application.isPlaying) UnityEditor.EditorUtility.SetDirty(mat);
                 }
-                mat = CreateMaterial(key, baseColor, emissive);
-                UnityEditor.AssetDatabase.CreateAsset(mat, assetPath);
+                if (mat == null && !Application.isPlaying)
+                {
+                    if (!UnityEditor.AssetDatabase.IsValidFolder("Assets/Materials"))
+                    {
+                        UnityEditor.AssetDatabase.CreateFolder("Assets", "Materials");
+                    }
+                    mat = CreateMaterial(key, baseColor, emissive);
+                    UnityEditor.AssetDatabase.CreateAsset(mat, assetPath);
+                }
             }
 #endif
             if (mat == null)
@@ -59,11 +62,11 @@ namespace IronFauna.Core
             return mat;
         }
 
-        public static void Apply(GameObject go, Color baseColor, bool emissive)
+        public static void Apply(GameObject go, Color baseColor, bool emissive, bool runtimeOnly = false)
         {
             if (go != null && go.TryGetComponent<Renderer>(out var rend))
             {
-                rend.sharedMaterial = Get(baseColor, emissive);
+                rend.sharedMaterial = Get(baseColor, emissive, runtimeOnly);
             }
         }
 

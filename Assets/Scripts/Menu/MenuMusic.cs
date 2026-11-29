@@ -15,9 +15,11 @@ namespace IronFauna.Menu
     {
         private const float Level = 0.55f;       // tracks are mastered loud; this sits under the UI sounds
         private const float FightLevel = 0.42f;  // fight music sits under the impacts and the announcer
-        private static readonly string[] FightTracks = { "fight_bigroom", "fight_wobble", "fight_dnb" };
+        // Real Resources/Music combat rotation (avoid missing fight_* names that fell back to menu_theme)
+        private static readonly string[] FightTracks = { "brawl", "tournament", "pilots" };
         private int _fightIndex = -1;
         private const float FadeIn = 0.45f, FadeOut = 0.8f;   // volume units per second
+        private float _duck = 1f;
 
         private static MenuMusic _inst;
         private readonly AudioSource[] _src = new AudioSource[2];
@@ -46,14 +48,11 @@ namespace IronFauna.Menu
         public static void Play(string track) => Instance.Switch(track);
         public static void Stop() => Instance.Switch(null);
 
-        /// <summary>
-        /// Fight music (owner 2026-11-22: "upbeat EDM... something to get the player hyped up"): the next of the three
-        /// fight tracks, from its start, each new round.
-        /// </summary>
+        /// <summary>Fight tracks cycle energetic combat tracks and restart cleanly on each round.</summary>
         public static void PlayFight()
         {
             var m = Instance;
-            if (m._fightIndex < 0) m._fightIndex = Random.Range(0, FightTracks.Length);
+            if (m._fightIndex < 0) m._fightIndex = 0;
             else m._fightIndex = (m._fightIndex + 1) % FightTracks.Length;
             string track = FightTracks[m._fightIndex];
             m._resumeAt.Remove(track);
@@ -96,12 +95,13 @@ namespace IronFauna.Menu
         private void Switch(string track)
         {
             if (track == _track) return;
-            // remember where the outgoing track was, so coming back resumes it (fight tracks always restart)
-            if (_track != null && !_track.StartsWith("fight_") && _src[_cur].isPlaying && _src[_cur].clip != null) _resumeAt[_track] = _src[_cur].time;
+            // remember where the outgoing track was, so coming back resumes it
+            if (_track != null && !_IsCombatTrack(_track) && _src[_cur].isPlaying && _src[_cur].clip != null) _resumeAt[_track] = _src[_cur].time;
             _track = track;
             if (track == null) return;
 
             var clip = Resources.Load<AudioClip>("Music/" + track);
+            if (clip == null) clip = Resources.Load<AudioClip>("Music/brawl");
             if (clip == null) clip = Resources.Load<AudioClip>("Music/menu_theme");
             if (clip == null) return;
 
@@ -112,6 +112,7 @@ namespace IronFauna.Menu
             {
                 s.Stop();
                 s.clip = clip;
+                s.pitch = _IsCombatTrack(track) ? (track == "pilots" ? 1.06f : 1.02f) : 1.0f;
                 s.volume = 0f;
                 float at = _resumeAt.TryGetValue(track, out float t) ? t : 0f;
                 s.time = Mathf.Clamp(at, 0f, Mathf.Max(0f, clip.length - 0.1f));
@@ -121,9 +122,19 @@ namespace IronFauna.Menu
             _cur = next;
         }
 
+        private static bool _IsCombatTrack(string track)
+        {
+            if (string.IsNullOrEmpty(track)) return false;
+            foreach (var ft in FightTracks) if (ft == track) return true;
+            return false;
+        }
+
         private void Update()
         {
-            float music = (_track != null && _track.StartsWith("fight_") ? FightLevel : Level) * GameSettings.MusicVolume;
+            float targetDuck = IronFauna.Brawl.AnnouncerVoice.AnySpeaking ? 0.42f : 1f;
+            _duck = Mathf.MoveTowards(_duck, targetDuck, (targetDuck < _duck ? 3.5f : 1.4f) * Time.unscaledDeltaTime);
+            float baseLvl = _IsCombatTrack(_track) ? FightLevel : Level;
+            float music = baseLvl * GameSettings.MusicVolume * _duck;
             for (int i = 0; i < 2; i++)
             {
                 var s = _src[i];

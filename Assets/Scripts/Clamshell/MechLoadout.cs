@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace IronFauna.Clamshell
@@ -17,6 +18,12 @@ namespace IronFauna.Clamshell
         public MechWeightClass torsoWeight = MechWeightClass.Medium;
         public MechWeightClass legWeight = MechWeightClass.Medium;
         public int[] slotSets = new int[SlotCount];
+        /// <summary>Per-slot RGB override packed as 0x01RRGGBB (0 = use paintScheme front/rear default).</summary>
+        public int[] slotColors = new int[SlotCount];
+        /// <summary>Installed visual upgrades/chips (e.g. "overclock", "spikes", "track0_3") rendered directly on the chassis.</summary>
+        public List<string> visualMods = new List<string>();
+
+        public static bool IsFrontSlot(ClamshellSlot slot) => ((int)slot & 1) == 0;
 
         public ClamshellSetArchetype Get(ClamshellSlot slot)
         {
@@ -30,11 +37,59 @@ namespace IronFauna.Clamshell
             slotSets[(int)slot] = (int)set;
         }
 
+        public bool HasCustomColor(ClamshellSlot slot)
+        {
+            EnsureSize();
+            return slotColors[(int)slot] != 0;
+        }
+
+        public Color GetSlotColor(ClamshellSlot slot, Color defaultFront, Color defaultRear)
+        {
+            EnsureSize();
+            int packed = slotColors[(int)slot];
+            if (packed == 0) return IsFrontSlot(slot) ? defaultFront : defaultRear;
+            return UnpackColor(packed);
+        }
+
+        public void SetSlotColor(ClamshellSlot slot, Color color)
+        {
+            EnsureSize();
+            slotColors[(int)slot] = PackColor(color);
+        }
+
+        public void ClearSlotColor(ClamshellSlot slot)
+        {
+            EnsureSize();
+            slotColors[(int)slot] = 0;
+        }
+
+        public void ClearAllSlotColors()
+        {
+            EnsureSize();
+            Array.Clear(slotColors, 0, slotColors.Length);
+        }
+
+        public static int PackColor(Color c)
+        {
+            Color32 c32 = c;
+            return (1 << 24) | (c32.r << 16) | (c32.g << 8) | c32.b;
+        }
+
+        public static Color UnpackColor(int packed)
+        {
+            byte r = (byte)((packed >> 16) & 0xFF);
+            byte g = (byte)((packed >> 8) & 0xFF);
+            byte b = (byte)(packed & 0xFF);
+            return new Color32(r, g, b, 255);
+        }
+
         public MechLoadout Clone()
         {
             EnsureSize();
             var copy = (MechLoadout)MemberwiseClone();
             copy.slotSets = (int[])slotSets.Clone();
+            copy.slotColors = (int[])slotColors.Clone();
+            copy.visualMods = visualMods != null ? new List<string>(visualMods) : new List<string>();
             return copy;
         }
 
@@ -230,6 +285,13 @@ namespace IronFauna.Clamshell
                 if (slotSets != null) Array.Copy(slotSets, resized, Mathf.Min(slotSets.Length, SlotCount));
                 slotSets = resized;
             }
+            if (slotColors == null || slotColors.Length != SlotCount)
+            {
+                var resized = new int[SlotCount];
+                if (slotColors != null) Array.Copy(slotColors, resized, Mathf.Min(slotColors.Length, SlotCount));
+                slotColors = resized;
+            }
+            if (visualMods == null) visualMods = new List<string>();
         }
     }
 

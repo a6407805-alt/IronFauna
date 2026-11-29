@@ -98,7 +98,7 @@ namespace IronFauna.Boxing
         public bool Evading => _slipT > DodgeTime - DodgeIFrames && !IsKO;
         public bool Dodging => _slipT > 0f;
         /// <summary>Guard was raised within the parry window.</summary>
-        public bool Parrying => intent.guard && _guardHeldT <= parryWindow && _punch == null && !IsKO && !GuardBroken && _stagger <= 0f;
+        public bool Parrying => !disableBlockAndParry && intent.guard && _guardHeldT <= parryWindow && _punch == null && !IsKO && !GuardBroken && _stagger <= 0f;
         public bool GuardBroken => _guardBrokenT > 0f;
         /// <summary>Caught mid wind-up or recovery: hits land as counters.</summary>
         public bool Vulnerable => _punch != null && (_phase == Phase.Windup || _phase == Phase.Recover);
@@ -206,6 +206,7 @@ namespace IronFauna.Boxing
         public float strikeSpeedScale = 1f;
         public float damageScale = 1f;
         public bool hyperArmor;
+        public bool disableBlockAndParry;
         public bool hasArmL = true, hasArmR = true, hasLegL = true, hasLegR = true;
         public int ArmsLeft => (hasArmL ? 1 : 0) + (hasArmR ? 1 : 0);
         public int LegsLeft => (hasLegL ? 1 : 0) + (hasLegR ? 1 : 0);
@@ -790,7 +791,7 @@ namespace IronFauna.Boxing
             }
         }
 
-        public bool Blocking => _guardBlend > 0.5f && _punch == null && !IsKO && !GuardBroken && _stagger <= 0f;
+        public bool Blocking => !disableBlockAndParry && _guardBlend > 0.5f && _punch == null && !IsKO && !GuardBroken && _stagger <= 0f;
 
         // ------------------------------------------------------------------ frame
         private void LateUpdate()

@@ -9,7 +9,7 @@ namespace IronFauna.Clamshell
     /// </summary>
     public static class ClamshellCatalog
     {
-        public const int SetCount = 10;
+        public const int SetCount = 16;
 
         public struct PartStats
         {
@@ -38,13 +38,15 @@ namespace IronFauna.Clamshell
         {
             "Ironclad", "Bastion", "Overclock", "Ripjaw", "Afterburn",
             "Voltaic", "Salvo", "Goliath", "Mantis", "Aegis",
+            "Valkyrie", "Anvil", "Ronin", "Hazard", "Wraith", "Titan",
         };
 
-        // Humanoid head names from Docs/ironfauna_head_clamshell_catalog.md.
+        // Humanoid head names from Docs/ironfauna_head_clamshell_catalog.md + expanded roster.
         private static readonly string[] HumanoidHeadNames =
         {
             "Noble-V", "Grenadier-UA", "Vanguard-Fin", "Shade-Eye", "Recon-Scope",
             "Gungnir-Arc", "Commando-Vulcan", "Juggernaut-EOD", "Kasuar-Locus", "Emile-Aegis",
+            "Valkyrie-Aero", "Anvil-Siege", "Ronin-Kabuto", "Hazard-Cage", "Wraith-Ghost", "Titan-Core",
         };
 
         private static readonly string[] Perks =
@@ -59,22 +61,45 @@ namespace IronFauna.Clamshell
             "Knockback immunity and bonus structure-bash damage.",
             "Shrinks enemy turret and drone detection range.",
             "Projects a hard-light barrier.",
+            "Swept aero wing-fins boost dash speed and reactor cooling.",
+            "Sloped siege bunker plates absorb heavy impacts.",
+            "Layered lamellar blades balance agility and strike power.",
+            "Industrial roll-cage bars fortify joints with beacon cooling.",
+            "Ultralight angular stealth cowls maximize footwork & stamina.",
+            "Twin dorsal reactor cores deliver massive heavy-strike power.",
         };
 
         // armor, speed, firepower, cooling, credit cost (per half)
         private static readonly PartStats[] HalfStats =
         {
-            new PartStats(3, 0, 0, 0, 30),   // Ironclad
-            new PartStats(6, -2, 1, -1, 45), // Bastion
-            new PartStats(1, 1, 1, 4, 55),   // Overclock
-            new PartStats(2, 1, 3, -1, 50),  // Ripjaw
-            new PartStats(1, 4, 0, 1, 52),   // Afterburn
-            new PartStats(2, 0, 2, 1, 60),   // Voltaic
-            new PartStats(2, -1, 4, -1, 65), // Salvo
-            new PartStats(7, -3, 2, -2, 70), // Goliath
-            new PartStats(1, 3, 1, 1, 62),   // Mantis
-            new PartStats(4, -1, 0, 2, 75),  // Aegis
+            new PartStats(3, 0, 0, 0, 30),    // Ironclad
+            new PartStats(6, -2, 1, -1, 45),  // Bastion
+            new PartStats(1, 1, 1, 4, 55),    // Overclock
+            new PartStats(2, 1, 3, -1, 50),   // Ripjaw
+            new PartStats(1, 4, 0, 1, 52),    // Afterburn
+            new PartStats(2, 0, 2, 1, 60),    // Voltaic
+            new PartStats(2, -1, 4, -1, 65),  // Salvo
+            new PartStats(7, -3, 2, -2, 70),  // Goliath
+            new PartStats(1, 3, 1, 1, 62),    // Mantis
+            new PartStats(4, -1, 0, 2, 75),   // Aegis
+            new PartStats(2, 4, 1, 2, 80),    // Valkyrie
+            new PartStats(8, -3, 3, -1, 85),  // Anvil
+            new PartStats(3, 3, 3, 0, 90),    // Ronin
+            new PartStats(5, -1, 2, 2, 82),   // Hazard
+            new PartStats(0, 5, 1, 3, 88),    // Wraith
+            new PartStats(6, -2, 5, 0, 100),  // Titan
         };
+
+        public static string StatSummary(ClamshellSetArchetype set, int multiplicity = 1)
+        {
+            var s = Stats(set);
+            string F(int v, string tag)
+            {
+                int val = v * multiplicity;
+                return val > 0 ? $"+{val} {tag}" : val < 0 ? $"{val} {tag}" : $"0 {tag}";
+            }
+            return $"{F(s.armor, "ARM")}  ·  {F(s.speed, "SPD")}  ·  {F(s.firepower, "PWR")}  ·  {F(s.cooling, "STA")}";
+        }
 
         public static string SetName(ClamshellSetArchetype set)
         {

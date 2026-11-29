@@ -30,7 +30,6 @@ namespace IronFauna.Boxing
         private int _lastSlip = 1;
         private float _scrollAcc;
         private bool _sitToggle;
-        private float _idleTime;
         public bool autoPilot;
 
         /// <summary>Index into MechBoxer.Specials of the special the scroll wheel has picked.</summary>
@@ -197,21 +196,12 @@ namespace IronFauna.Boxing
                 _lastSlip = slipDir;
             }
 
-            bool anyHumanInput = move.sqrMagnitude > 0.01f || punch != PunchType.None || guard || slip || sprint || grab || crouch || _sitToggle;
-            if (anyHumanInput)
-            {
-                _idleTime = 0f;
-                if (move.sqrMagnitude > 0.01f || punch != PunchType.None) autoPilot = false;
-            }
-            else
-            {
-                _idleTime += Time.unscaledDeltaTime;
-            }
+            if (move.sqrMagnitude > 0.01f || punch != PunchType.None) autoPilot = false;
 
-            // If Auto-Pilot (F1) is on or the player has been hands-off for 6s, let the AI spar until any key is pressed!
+            // If Auto-Pilot (F1) is toggled on, let the AI spar until movement or attack is pressed.
             if (_idleAi != null)
             {
-                bool aiActive = autoPilot || _idleTime > 6f;
+                bool aiActive = autoPilot;
                 _idleAi.enabled = aiActive;
                 if (aiActive) return;
             }

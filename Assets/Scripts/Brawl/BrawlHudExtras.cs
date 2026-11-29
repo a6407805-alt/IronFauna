@@ -24,13 +24,20 @@ namespace IronFauna.Brawl
             public Text key, action;
             public KeyKind kind;
             public System.Func<bool> held;
+            public System.Func<bool> padHeld;
+            public string kbLabel, xboxLabel, psLabel;
             public float flash;   // keeps a quick tap visible for a moment
             public string normalAction;
             public string grappleAction;   // label while you are holding a robot (null = unchanged)
         }
 
+        private enum InputScheme { Keyboard, Xbox, PlayStation }
+
+        private GameObject _controlsRoot;
         private Text _kbTitle;
+        private Text _legend;
         private bool _wasGrappling;
+        private InputScheme _scheme = InputScheme.Keyboard;
 
         private readonly List<KeyCap> _keys = new List<KeyCap>();
 
@@ -104,6 +111,7 @@ namespace IronFauna.Brawl
             float w = cols * u + pad * 2f, h = rows * u + pad * 2f + header;
 
             var panel = MenuUI.Panel(root, "KeyboardDiagram", IronFaunaPalette.WithAlpha(IronFaunaPalette.UiPanel, 0.86f));
+            _controlsRoot = panel.gameObject;
             MenuUI.Place(panel.rectTransform, Vector2.zero, Vector2.zero, new Vector2(30f, 14f), new Vector2(30f + w, 14f + h));   // bottom-left
             var top = MenuUI.Panel(panel.transform, "TopRule", IronFaunaPalette.CyanEnergy);
             MenuUI.Place(top.rectTransform, new Vector2(0f, 1f), Vector2.one, new Vector2(0f, -4f), Vector2.zero);
@@ -116,10 +124,12 @@ namespace IronFauna.Brawl
             var area = MenuUI.NewRect(panel.transform, "Keys");
             MenuUI.Place(area, Vector2.zero, Vector2.one, new Vector2(pad, pad), new Vector2(-pad, -header - 4f));
 
-            // (label, action, x, row, width, height, kind, held)
+            // (label, action, x, row, width, height, kind, held, grappleAction, xboxLabel, psLabel, padHeld)
             var kb = (System.Func<Keyboard>)(() => Keyboard.current);
             var ms = (System.Func<Mouse>)(() => Mouse.current);
-            void K(string label, string action, float x, float row, float wu, float hu, KeyKind kind, System.Func<bool> held, string grappleAction = null)
+            var gp = (System.Func<Gamepad>)(() => Gamepad.current);
+            void K(string label, string action, float x, float row, float wu, float hu, KeyKind kind, System.Func<bool> held,
+                string grappleAction = null, string xbox = null, string ps = null, System.Func<bool> padHeld = null)
             {
                 var rt = MenuUI.NewRect(area, "Key_" + label);
                 rt.anchorMin = rt.anchorMax = new Vector2(0f, 1f);
@@ -133,58 +143,110 @@ namespace IronFauna.Brawl
 
                 var key = MenuUI.Label(rt, label, 19, IronFaunaPalette.UiText, TextAnchor.MiddleCenter, FontStyle.Bold);
                 MenuUI.Place(key.rectTransform, new Vector2(0f, 0.38f), Vector2.one, new Vector2(4f, 0f), new Vector2(-4f, -2f));
-                MenuUI.Fit(key, 10);
+                MenuUI.Fit(key, 9);
                 var act = MenuUI.Label(rt, action, 10, IronFaunaPalette.UiTextDim, TextAnchor.MiddleCenter, FontStyle.Bold);
                 MenuUI.Place(act.rectTransform, Vector2.zero, new Vector2(1f, 0.40f), new Vector2(3f, 5f), new Vector2(-3f, 0f));
                 MenuUI.Fit(act, 7);
-                _keys.Add(new KeyCap { bg = bg, key = key, action = act, kind = kind, held = held, normalAction = action, grappleAction = grappleAction });
+                _keys.Add(new KeyCap
+                {
+                    bg = bg, key = key, action = act, kind = kind, held = held, padHeld = padHeld,
+                    kbLabel = label, xboxLabel = xbox ?? label, psLabel = ps ?? (xbox ?? label),
+                    normalAction = action, grappleAction = grappleAction
+                });
             }
 
             // row 0
-            K("Q", "HOOK", 1f, 0f, 1f, 1f, KeyKind.Attack, () => kb() != null && kb().qKey.isPressed, "CHOKESLAM");
-            K("W", "FORWARD", 2f, 0f, 1f, 1f, KeyKind.Move, () => kb() != null && kb().wKey.isPressed);
-            K("E", "UPPERCUT", 3f, 0f, 1f, 1f, KeyKind.Attack, () => kb() != null && kb().eKey.isPressed, "POWERBOMB");
-            K("R", "ROUNDHOUSE", 4f, 0f, 1f, 1f, KeyKind.Attack, () => kb() != null && kb().rKey.isPressed, "GIANT SWING");
+            K("Q", "HOOK", 1f, 0f, 1f, 1f, KeyKind.Attack, () => kb() != null && kb().qKey.isPressed, "CHOKESLAM",
+                "B", "CIRCLE", () => gp() != null && gp().buttonEast.isPressed);
+            K("W", "FORWARD", 2f, 0f, 1f, 1f, KeyKind.Move, () => kb() != null && kb().wKey.isPressed, null,
+                "L-UP", "L-UP", () => gp() != null && gp().leftStick.up.isPressed);
+            K("E", "UPPERCUT", 3f, 0f, 1f, 1f, KeyKind.Attack, () => kb() != null && kb().eKey.isPressed, "POWERBOMB",
+                "A", "CROSS", () => gp() != null && gp().buttonSouth.isPressed);
+            K("R", "ROUNDHOUSE", 4f, 0f, 1f, 1f, KeyKind.Attack, () => kb() != null && kb().rKey.isPressed, "GIANT SWING",
+                "D-UP", "D-UP", () => gp() != null && gp().dpad.up.isPressed);
             // row 1
-            K("A", "LEFT", 1.25f, 1f, 1f, 1f, KeyKind.Move, () => kb() != null && kb().aKey.isPressed);
-            K("S", "BACK", 2.25f, 1f, 1f, 1f, KeyKind.Move, () => kb() != null && kb().sKey.isPressed);
-            K("D", "RIGHT", 3.25f, 1f, 1f, 1f, KeyKind.Move, () => kb() != null && kb().dKey.isPressed);
-            K("F", "FRONT KICK", 4.25f, 1f, 1f, 1f, KeyKind.Attack, () => kb() != null && kb().fKey.isPressed, "PILEDRIVER");
-            K("G", "GRAB (HOLD)", 5.25f, 1f, 1.35f, 1f, KeyKind.Grapple, () => kb() != null && kb().gKey.isPressed, "LET GO = THROW");
+            K("A", "LEFT", 1.25f, 1f, 1f, 1f, KeyKind.Move, () => kb() != null && kb().aKey.isPressed, null,
+                "L-LEFT", "L-LEFT", () => gp() != null && gp().leftStick.left.isPressed);
+            K("S", "BACK", 2.25f, 1f, 1f, 1f, KeyKind.Move, () => kb() != null && kb().sKey.isPressed, null,
+                "L-DOWN", "L-DOWN", () => gp() != null && gp().leftStick.down.isPressed);
+            K("D", "RIGHT", 3.25f, 1f, 1f, 1f, KeyKind.Move, () => kb() != null && kb().dKey.isPressed, null,
+                "L-RIGHT", "L-RIGHT", () => gp() != null && gp().leftStick.right.isPressed);
+            K("F", "FRONT KICK", 4.25f, 1f, 1f, 1f, KeyKind.Attack, () => kb() != null && kb().fKey.isPressed, "PILEDRIVER",
+                "D-UP", "D-UP", () => gp() != null && gp().dpad.up.isPressed);
+            K("G", "GRAB (HOLD)", 5.25f, 1f, 1.35f, 1f, KeyKind.Grapple, () => kb() != null && kb().gKey.isPressed, "LET GO = THROW",
+                "LT", "L2", () => gp() != null && gp().leftTrigger.ReadValue() > 0.4f);
             // row 2
-            K("SHIFT", "GUARD / PARRY", 0f, 2f, 1.75f, 1f, KeyKind.Defend, () => kb() != null && kb().leftShiftKey.isPressed);
-            K("Z", "FLOOR SIT", 1.75f, 2f, 1f, 1f, KeyKind.Utility, () => kb() != null && kb().zKey.isPressed, "DRAG ON MAT");
-            K("X", "CROUCH", 2.75f, 2f, 1f, 1f, KeyKind.Defend, () => kb() != null && kb().xKey.isPressed, "SUPLEX STANCE");
-            K("C", "DODGE", 3.75f, 2f, 1f, 1f, KeyKind.Defend, () => kb() != null && kb().cKey.isPressed);
-            K("V", "LOW KICK", 4.75f, 2f, 1f, 1f, KeyKind.Attack, () => kb() != null && kb().vKey.isPressed);
+            K("SHIFT", "GUARD / PARRY", 0f, 2f, 1.75f, 1f, KeyKind.Defend, () => kb() != null && kb().leftShiftKey.isPressed, null,
+                "LB", "L1", () => gp() != null && gp().leftShoulder.isPressed);
+            K("Z", "FLOOR SIT", 1.75f, 2f, 1f, 1f, KeyKind.Utility, () => kb() != null && kb().zKey.isPressed, "DRAG ON MAT",
+                "D-DOWN", "D-DOWN", () => gp() != null && gp().dpad.down.isPressed);
+            K("X", "CROUCH", 2.75f, 2f, 1f, 1f, KeyKind.Defend, () => kb() != null && kb().xKey.isPressed, "SUPLEX STANCE",
+                "R3", "R3", () => gp() != null && gp().rightStickButton.isPressed);
+            K("C", "DODGE", 3.75f, 2f, 1f, 1f, KeyKind.Defend, () => kb() != null && kb().cKey.isPressed, null,
+                "RB", "R1", () => gp() != null && gp().rightShoulder.isPressed);
+            K("V", "LOW KICK", 4.75f, 2f, 1f, 1f, KeyKind.Attack, () => kb() != null && kb().vKey.isPressed, null,
+                "R3+A", "R3+X", () => gp() != null && gp().rightStickButton.isPressed && gp().buttonSouth.isPressed);
             // row 3
-            K("CTRL", "SPRINT", 0f, 3f, 1.5f, 1f, KeyKind.Move, () => kb() != null && kb().leftCtrlKey.isPressed);
-            K("SPACE", "SPECIAL MOVE", 2f, 3f, 3.75f, 1f, KeyKind.Attack, () => kb() != null && kb().spaceKey.isPressed, "SLAM  (CROUCHED = SUPLEX)");
+            K("CTRL", "SPRINT", 0f, 3f, 1.5f, 1f, KeyKind.Move, () => kb() != null && kb().leftCtrlKey.isPressed, null,
+                "L3", "L3", () => gp() != null && gp().leftStickButton.isPressed);
+            K("SPACE", "SPECIAL MOVE", 2f, 3f, 3.75f, 1f, KeyKind.Attack, () => kb() != null && kb().spaceKey.isPressed, "SLAM  (CROUCHED = SUPLEX)",
+                "RT  (FIRE SPECIAL)", "R2  (FIRE SPECIAL)", () => gp() != null && gp().rightTrigger.isPressed);
             // mouse
-            K("LMB", "JAB", 6.6f, 0f, 1f, 1.5f, KeyKind.Attack, () => ms() != null && ms().leftButton.isPressed, "THROW");
-            K("RMB", "CROSS", 7.6f, 0f, 1f, 1.5f, KeyKind.Attack, () => ms() != null && ms().rightButton.isPressed, "TEAR LIMB");
+            K("LMB", "JAB", 6.6f, 0f, 1f, 1.5f, KeyKind.Attack, () => ms() != null && ms().leftButton.isPressed, "THROW",
+                "X", "SQUARE", () => gp() != null && gp().buttonWest.isPressed);
+            K("RMB", "CROSS", 7.6f, 0f, 1f, 1.5f, KeyKind.Attack, () => ms() != null && ms().rightButton.isPressed, "TEAR LIMB",
+                "Y", "TRIANGLE", () => gp() != null && gp().buttonNorth.isPressed);
             K("WHEEL", "PICK SPECIAL", 6.6f, 1.5f, 2f, 0.9f, KeyKind.Utility,
-                () => ms() != null && Mathf.Abs(ms().scroll.ReadValue().y) > 0.01f);
+                () => ms() != null && Mathf.Abs(ms().scroll.ReadValue().y) > 0.01f, null,
+                "D-PAD L/R", "D-PAD L/R", () => gp() != null && (gp().dpad.left.isPressed || gp().dpad.right.isPressed));
 
             // legend
-            var legend = MenuUI.Label(area, "MOVE    ATTACK    DEFEND / COUNTER    GRAPPLE", 10, IronFaunaPalette.UiTextDim, TextAnchor.LowerLeft, FontStyle.Bold);
-            var lrt = legend.rectTransform;
+            _legend = MenuUI.Label(area, "", 10, IronFaunaPalette.UiTextDim, TextAnchor.LowerLeft, FontStyle.Bold);
+            var lrt = _legend.rectTransform;
             lrt.anchorMin = lrt.anchorMax = new Vector2(0f, 1f);
             lrt.pivot = new Vector2(0f, 1f);
             lrt.anchoredPosition = new Vector2(6.6f * u, -2.5f * u);
             lrt.sizeDelta = new Vector2(2f * u - gap, 1.4f * u);
-            legend.horizontalOverflow = HorizontalWrapMode.Wrap;
-            legend.supportRichText = true;
-            legend.text = $"<color=#{Hex(KindColor(KeyKind.Move))}>■ MOVE</color>\n<color=#{Hex(KindColor(KeyKind.Attack))}>■ ATTACK</color>\n" +
-                          $"<color=#{Hex(KindColor(KeyKind.Defend))}>■ DEFEND</color>\n<color=#{Hex(KindColor(KeyKind.Grapple))}>■ GRAPPLE</color>";
+            _legend.horizontalOverflow = HorizontalWrapMode.Wrap;
+            _legend.supportRichText = true;
+            RefreshLegendText();
         }
 
         private static string Hex(Color c) => ColorUtility.ToHtmlStringRGB(c);
 
-        private static string NormalTitle =>
-            $"CONTROLS  //  <color=#{Hex(IronFaunaPalette.CrimsonFront)}>HOLD G NEAR A ROBOT TO GRAB IT</color>";
-        private static string GrappleTitle =>
-            $"<color=#{Hex(IronFaunaPalette.CrimsonFront)}>GRAPPLING!</color>  E POWERBOMB · Q CHOKESLAM · F PILEDRIVER · R GIANT SWING · LMB THROW · RMB TEAR";
+        private string NormalTitle => _scheme == InputScheme.Keyboard
+            ? $"CONTROLS  //  <color=#{Hex(IronFaunaPalette.CrimsonFront)}>HOLD G TO GRAB</color>"
+            : $"CONTROLS ({(_scheme == InputScheme.PlayStation ? "PS5" : "XBOX")})  //  <color=#{Hex(IronFaunaPalette.CrimsonFront)}>HOLD {(_scheme == InputScheme.PlayStation ? "L2" : "LT")} TO GRAB</color>";
+        private string GrappleTitle => _scheme == InputScheme.Keyboard
+            ? $"<color=#{Hex(IronFaunaPalette.CrimsonFront)}>GRAPPLING!</color>  E POWERBOMB · Q CHOKESLAM · F PILEDRIVER · R GIANT SWING · LMB THROW · RMB TEAR"
+            : _scheme == InputScheme.PlayStation
+            ? $"<color=#{Hex(IronFaunaPalette.CrimsonFront)}>GRAPPLING!</color>  CROSS POWERBOMB · CIRCLE CHOKESLAM · D-UP PILEDRIVER · SQUARE THROW · TRIANGLE TEAR"
+            : $"<color=#{Hex(IronFaunaPalette.CrimsonFront)}>GRAPPLING!</color>  A POWERBOMB · B CHOKESLAM · D-UP PILEDRIVER · X THROW · Y TEAR";
+
+        private void RefreshLegendText()
+        {
+            if (_legend == null) return;
+            string lockHint = _scheme == InputScheme.Keyboard ? "MMB/L LOCK-ON" : "VIEW/CREATE LOCK";
+            _legend.text = $"<color=#{Hex(KindColor(KeyKind.Move))}>■ MOVE</color>\n<color=#{Hex(KindColor(KeyKind.Attack))}>■ ATTACK</color>\n" +
+                           $"<color=#{Hex(KindColor(KeyKind.Defend))}>■ DEFEND</color>\n<color=#{Hex(KindColor(KeyKind.Grapple))}>■ {lockHint}</color>";
+        }
+
+        private InputScheme DetectInputScheme()
+        {
+            var gp = Gamepad.current;
+            if (gp == null) return InputScheme.Keyboard;
+            double padT = gp.lastUpdateTime;
+            double kbT = Keyboard.current != null ? Keyboard.current.lastUpdateTime : 0d;
+            double msT = Mouse.current != null ? Mouse.current.lastUpdateTime : 0d;
+            if (padT + 0.05d >= System.Math.Max(kbT, msT))
+            {
+                string id = (gp.displayName + " " + gp.name + " " + gp.description.manufacturer + " " + gp.description.product).ToLowerInvariant();
+                if (id.Contains("dualsense") || id.Contains("dualshock") || id.Contains("sony") || id.Contains("playstation") || id.Contains("wireless controller"))
+                    return InputScheme.PlayStation;
+                return InputScheme.Xbox;
+            }
+            return InputScheme.Keyboard;
+        }
 
         private static Color KindColor(KeyKind k)
         {
@@ -307,6 +369,20 @@ namespace IronFauna.Brawl
         public void Tick(MechRagdoll me, MechRagdoll target, IEnumerable<(MechRagdoll r, string name, int team, bool out_)> others, Camera cam)
         {
             float dt = Time.unscaledDeltaTime;
+            if (_controlsRoot != null) _controlsRoot.SetActive(GameSettings.ShowControlsHud);
+
+            var newScheme = DetectInputScheme();
+            if (newScheme != _scheme)
+            {
+                _scheme = newScheme;
+                foreach (var k in _keys)
+                {
+                    k.key.text = _scheme == InputScheme.PlayStation ? k.psLabel : _scheme == InputScheme.Xbox ? k.xboxLabel : k.kbLabel;
+                }
+                if (_kbTitle != null) _kbTitle.text = _wasGrappling ? GrappleTitle : NormalTitle;
+                RefreshLegendText();
+            }
+
             bool grappling = me != null && me.IsHolding;
             if (grappling != _wasGrappling)
             {
@@ -319,7 +395,9 @@ namespace IronFauna.Brawl
             }
             foreach (var k in _keys)
             {
-                bool down = k.held != null && k.held();
+                bool down = _scheme == InputScheme.Keyboard
+                    ? (k.held != null && k.held())
+                    : ((k.padHeld != null && k.padHeld()) || (k.held != null && k.held()));
                 if (down) k.flash = 0.12f;
                 else if (k.flash > 0f) k.flash -= dt;
                 bool lit = down || k.flash > 0f;

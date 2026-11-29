@@ -31,12 +31,14 @@ namespace IronFauna.Brawl
         public float hpMult;
         public int wins;
         public bool eliminated;
+        public readonly List<string> visualMods = new List<string>();
 
         public MechLoadout BuildLoadout(MechLoadout playerLoadout)
         {
             if (isPlayer && playerLoadout != null) return playerLoadout.Clone();
             var l = MechLoadout.CreatePreset(presetIndex, out _, out _);
             l.paintScheme = paintScheme;
+            if (visualMods.Count > 0) l.visualMods = new List<string>(visualMods);
             return l;
         }
     }
@@ -141,17 +143,17 @@ namespace IronFauna.Brawl
             // then given a rising difficulty curve by slot.
             var actOne = new List<TournamentEntrant>
             {
-                MakeRival("MANTIS-07", "NAK MUAY STRIKER", 1, 4),
-                MakeRival("AFTERBURN", "BLITZ FEATHERWEIGHT", 4, 1),
-                MakeRival("RIPJAW", "MAT SUBMISSIONIST", 3, 5),
-                MakeRival("OVERCLOCK", "SPEED BOXER", 6, 2),
+                MakeRival("MANTIS-07", "NAK MUAY STRIKER", 1, 4, "servo"),
+                MakeRival("AFTERBURN", "BLITZ FEATHERWEIGHT", 4, 1, "nitro"),
+                MakeRival("RIPJAW", "MAT SUBMISSIONIST", 3, 5, "breaker"),
+                MakeRival("OVERCLOCK", "SPEED BOXER", 6, 2, "knuckle"),
             };
             var actTwo = new List<TournamentEntrant>
             {
-                MakeRival("VOLTAIC", "CLINCH SUPLEXER", 7, 6),
-                MakeRival("AEGIS-IX", "ROOTED COUNTER", 9, 3),
-                MakeRival("SALVO", "IRON CRUSHER", 8, 6),
-                MakeRival("BASTION", "COLOSSUS TANK", 5, 3),
+                MakeRival("VOLTAIC", "CLINCH SUPLEXER", 7, 6, "coolant", "actuator"),
+                MakeRival("AEGIS-IX", "ROOTED COUNTER", 9, 3, "joints", "gyro"),
+                MakeRival("SALVO", "IRON CRUSHER", 8, 6, "frame", "lead"),
+                MakeRival("BASTION", "COLOSSUS TANK", 5, 3, "plating", "anchors"),
             };
             Shuffle(actOne);
             Shuffle(actTwo);
@@ -170,12 +172,12 @@ namespace IronFauna.Brawl
                 ladder[5 + i] = actTwo[i];
             }
 
-            var miniBoss = MakeRival("WARDEN KRAG", "MINI-BOSS // HEAVYWEIGHT ENFORCER", 5, 0);
+            var miniBoss = MakeRival("WARDEN KRAG", "MINI-BOSS // HEAVYWEIGHT ENFORCER", 5, 0, "plating", "lead", "frame");
             miniBoss.skill = 0.78f; miniBoss.hpMult = 1.5f; miniBoss.isBoss = true; miniBoss.bossTier = 1;
             miniBoss.roleNote = "OVERSIZED SUPER-HEAVY. +50% HULL, HARDER HITS, TOUGHER LIMBS. WEAR HIM DOWN - DON'T TRADE BLOWS.";
             ladder[MiniBossRound] = miniBoss;
 
-            var grandMaster = MakeRival("GRANDMASTER APEX", "THE GRAND MASTER // UNDEFEATED", 2, 0);
+            var grandMaster = MakeRival("GRANDMASTER APEX", "THE GRAND MASTER // UNDEFEATED", 2, 0, "overclock", "plating", "spikes", "berserk");
             grandMaster.skill = 1f; grandMaster.hpMult = 2.0f; grandMaster.isBoss = true; grandMaster.bossTier = 2;
             grandMaster.roleNote = "MAXIMUM AI: READS AND PARRIES EVERYTHING. DOUBLE HULL, BRUTAL FAST STRIKES, ENDLESS STAMINA, IRON LIMBS. COME FULLY REPAIRED.";
             ladder[GrandMasterRound] = grandMaster;
@@ -230,10 +232,10 @@ namespace IronFauna.Brawl
             lastRoundFeed = $"REMATCH - {CurrentRoundName} AT {BrawlTerrain.StageName(CurrentStage)}.";
         }
 
-        private static TournamentEntrant MakeRival(string callsign, string styleTitle, int presetIndex, int paintScheme)
+        private static TournamentEntrant MakeRival(string callsign, string styleTitle, int presetIndex, int paintScheme, params string[] mods)
         {
             var l = MechLoadout.CreatePreset(presetIndex, out _, out string roleNote);
-            return new TournamentEntrant
+            var entrant = new TournamentEntrant
             {
                 callsign = callsign,
                 styleTitle = styleTitle,
@@ -244,6 +246,8 @@ namespace IronFauna.Brawl
                 skill = 0.5f,
                 hpMult = 1f,
             };
+            if (mods != null) entrant.visualMods.AddRange(mods);
+            return entrant;
         }
 
         private static void Shuffle<T>(List<T> list)
@@ -288,7 +292,8 @@ namespace IronFauna.Brawl
             UnityAction onRematch,
             UnityAction onNewTournament,
             UnityAction onMainMenu,
-            UnityAction onRepairBay = null)
+            UnityAction onRepairBay = null,
+            UnityAction onGarage = null)
         {
             if (_canvas == null || state == null) return;
 
@@ -346,7 +351,7 @@ namespace IronFauna.Brawl
             var scoutRule = MenuUI.Panel(scoutPanel.transform, "ScoutTopRule", state.tournamentWon ? IronFaunaPalette.HazardYellow : IronFaunaPalette.CrimsonFront);
             MenuUI.Place(scoutRule.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -5f), Vector2.zero);
 
-            BuildScoutingCard(scoutPanel.transform, state, localPlayers, onFight, onRematch, onNewTournament, onMainMenu, onRepairBay);
+            BuildScoutingCard(scoutPanel.transform, state, localPlayers, onFight, onRematch, onNewTournament, onMainMenu, onRepairBay, onGarage);
 
             // Bottom Ticker Bar (last simulated results + controls hint)
             var footer = MenuUI.Panel(_contentRoot, "FooterBar", IronFaunaPalette.WithAlpha(IronFaunaPalette.DarkIron, 0.92f));
@@ -425,7 +430,8 @@ namespace IronFauna.Brawl
             UnityAction onRematch,
             UnityAction onNewTournament,
             UnityAction onMainMenu,
-            UnityAction onRepairBay)
+            UnityAction onRepairBay,
+            UnityAction onGarage)
         {
             var stack = MenuUI.NewRect(parent, "ScoutStack");
             MenuUI.Place(stack, Vector2.zero, Vector2.one, new Vector2(24f, 24f), new Vector2(-24f, -24f));
@@ -496,7 +502,7 @@ namespace IronFauna.Brawl
             }
             if (missing > 0) rig += $"  //  {missing} LIMB(S) MISSING";
             if (damaged > 0) rig += $"  //  {damaged} DAMAGED";
-            if (g.IllegalCount() > 0) rig += $"  //  {g.IllegalCount()} ILLEGAL MOD(S)";
+            if (g.IllegalCount() > 0) rig += $"  //  {g.IllegalCount()} BLACK-MARKET MOD(S)";
             var rigLbl = MenuUI.Label(stack, rig, 19, missing > 0 || g.Condition(RigPart.Hull) < 0.5f ? IronFaunaPalette.OrangeJointCore : IronFaunaPalette.CyanEnergy, TextAnchor.MiddleLeft, FontStyle.Bold);
             MenuUI.Size(rigLbl, 30f);
             MenuUI.Fit(rigLbl, 11);
@@ -508,6 +514,7 @@ namespace IronFauna.Brawl
             {
                 AddActionButton(stack, "REMATCH BOUT", IronFaunaPalette.CrimsonFront, IronFaunaPalette.OrangeJointCore, IronFaunaPalette.UiText, onRematch);
                 if (onRepairBay != null) AddActionButton(stack, $"REPAIR BAY  ({g.credits:N0} CR)", IronFaunaPalette.UiSelect, IronFaunaPalette.CyanEnergy, IronFaunaPalette.UiText, onRepairBay);
+                if (onGarage != null) AddActionButton(stack, "CUSTOMIZE IN GARAGE", IronFaunaPalette.UiButton, IronFaunaPalette.CyanEnergy, IronFaunaPalette.UiText, onGarage);
                 AddActionButton(stack, "NEW TOURNAMENT", IronFaunaPalette.UiButton, IronFaunaPalette.UiSelect, IronFaunaPalette.UiText, onNewTournament);
                 AddActionButton(stack, "MAIN MENU", IronFaunaPalette.UiButton, IronFaunaPalette.UiSelect, IronFaunaPalette.UiText, onMainMenu);
             }
@@ -516,14 +523,15 @@ namespace IronFauna.Brawl
                 string fightLabel = state.IsFinalRound ? "FACE THE GRAND MASTER" : state.currentRound == TournamentState.MiniBossRound ? "FIGHT THE MINI-BOSS" : "ENTER RING (FIGHT)";
                 AddActionButton(stack, fightLabel, IronFaunaPalette.CrimsonFront, IronFaunaPalette.OrangeJointCore, IronFaunaPalette.UiText, onFight);
                 if (onRepairBay != null) AddActionButton(stack, $"REPAIR BAY  ({g.credits:N0} CR)", IronFaunaPalette.UiSelect, IronFaunaPalette.CyanEnergy, IronFaunaPalette.UiText, onRepairBay);
+                if (onGarage != null) AddActionButton(stack, "CUSTOMIZE IN GARAGE", IronFaunaPalette.UiButton, IronFaunaPalette.CyanEnergy, IronFaunaPalette.UiText, onGarage);
                 AddActionButton(stack, "MAIN MENU", IronFaunaPalette.UiButton, IronFaunaPalette.UiSelect, IronFaunaPalette.UiText, onMainMenu);
             }
         }
 
         private static void AddActionButton(Transform parent, string label, Color normal, Color hover, Color textCol, UnityAction onClick)
         {
-            var b = MenuUI.CreateButton(parent, label, 24, normal, hover, textCol, onClick);
-            MenuUI.Size(b, 62f);
+            var b = MenuUI.CreateButton(parent, label, 22, normal, hover, textCol, onClick);
+            MenuUI.Size(b, 52f);
         }
 
         private static void DrawConnector(Transform parent, float x0, float x1, float yTop, float yBot, float yMid)

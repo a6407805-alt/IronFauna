@@ -57,6 +57,12 @@ namespace IronFauna.Clamshell
         public ClamshellSetArchetype footFrontSet = ClamshellSetArchetype.Set04_Ripjaw;
         public ClamshellSetArchetype footBackSet = ClamshellSetArchetype.Set04_Ripjaw;
 
+        [Header("Per-Slot Color Overrides (0 = Global Paint Scheme)")]
+        public int[] slotColors = new int[MechLoadout.SlotCount];
+
+        [Header("Visible Upgrade Hardware IDs")]
+        public List<string> visualMods = new List<string>();
+
         [Header("Bone Dimensions (Universal Envelope)")]
         public float thighLength = 1.15f;
         public float calfLength = 1.15f;
@@ -240,11 +246,16 @@ namespace IronFauna.Clamshell
             paintScheme = loadout.paintScheme;
             torsoWeight = loadout.torsoWeight;
             legWeight = loadout.legWeight;
+            if (slotColors == null || slotColors.Length != MechLoadout.SlotCount) slotColors = new int[MechLoadout.SlotCount];
             for (int i = 0; i < MechLoadout.SlotCount; i++)
             {
                 var slot = (ClamshellSlot)i;
                 SetSlot(slot, loadout.Get(slot));
+                slotColors[i] = loadout.slotColors != null && i < loadout.slotColors.Length ? loadout.slotColors[i] : 0;
             }
+            if (visualMods == null) visualMods = new List<string>();
+            visualMods.Clear();
+            if (loadout.visualMods != null) visualMods.AddRange(loadout.visualMods);
         }
 
         public MechLoadout CaptureLoadout()
@@ -260,8 +271,22 @@ namespace IronFauna.Clamshell
             {
                 var slot = (ClamshellSlot)i;
                 loadout.Set(slot, GetSlot(slot));
+                loadout.slotColors[i] = slotColors != null && i < slotColors.Length ? slotColors[i] : 0;
             }
+            if (visualMods != null) loadout.visualMods = new List<string>(visualMods);
             return loadout;
+        }
+
+        public Color ResolveSlotColor(ClamshellSlot slot, bool front, out bool isCustom)
+        {
+            int idx = (int)slot;
+            if (slotColors != null && idx >= 0 && idx < slotColors.Length && slotColors[idx] != 0)
+            {
+                isCustom = true;
+                return MechLoadout.UnpackColor(slotColors[idx]);
+            }
+            isCustom = false;
+            return front ? _front : _rear;
         }
 
         // ------------------------------------------------------------------
@@ -290,6 +315,7 @@ namespace IronFauna.Clamshell
 
             BuildHumanoidChassis(kneeForward, hipHeight);
             BuildAnimationPivots(hipHeight);
+            MechUpgradeVisuals.Build(this);
         }
 
         /// <summary>Switches the stance and rebuilds the mech.</summary>
@@ -555,28 +581,30 @@ namespace IronFauna.Clamshell
 
             const float toeLen = 0.48f, toeH = 0.22f;
             float footW = 0.50f * _leg.armorWidth;
+            Color toeCol = ResolveSlotColor(ClamshellSlot.FootFront, true, out bool toeCustom);
             Vector3 toePos = new Vector3(0f, baseY + toeH * 0.5f, 0.20f + toeLen * 0.5f);
             if (TrySpawnLengthwise(foot, $"Foot_FrontHalf_{footFrontSet}", $"FootFront_{footFrontSet}",
-                    new Vector3(footW, toeLen, toeH), toePos, facingFwd, _front, _leg.armorWidth) == null)
+                    new Vector3(footW, toeLen, toeH), toePos, facingFwd, toeCol, _leg.armorWidth, toeCustom) == null)
             {
                 var toe = ClamshellParts.Spawn(foot, $"Foot_FrontHalf_{footFrontSet}",
-                    ClamshellMeshFactory.LengthwiseHalf(toeLen, footW, toeH, 0.16f, 0.45f, 0.12f, 0.55f), toePos, facingFwd, _front);
+                    ClamshellMeshFactory.LengthwiseHalf(toeLen, footW, toeH, 0.16f, 0.45f, 0.12f, 0.55f), toePos, facingFwd, toeCol, false, toeCustom);
                 ClamshellFeatureKit.Build(toe.transform, footFrontSet, true, new ClamshellFeatureKit.Frame
                 {
-                    width = footW, length = toeLen, depth = 0.05f, outer = toeH * 0.5f, sign = 1f, bandLo = -0.15f, bandHi = 0.18f, shellColor = _front,
+                    width = footW, length = toeLen, depth = 0.05f, outer = toeH * 0.5f, sign = 1f, bandLo = -0.15f, bandHi = 0.18f, shellColor = toeCol, runtimeMaterial = toeCustom,
                 });
             }
 
             const float heelLen = 0.28f, heelH = 0.16f;
+            Color heelCol = ResolveSlotColor(ClamshellSlot.FootBack, false, out bool heelCustom);
             Vector3 heelPos = new Vector3(0f, baseY + heelH * 0.5f, -0.16f - heelLen * 0.5f);
             if (TrySpawnLengthwise(foot, $"Foot_BackHalf_{footBackSet}", $"FootBack_{footBackSet}",
-                    new Vector3(footW * 0.92f, heelLen, heelH), heelPos, facingBack, _rear, _leg.armorWidth) == null)
+                    new Vector3(footW * 0.92f, heelLen, heelH), heelPos, facingBack, heelCol, _leg.armorWidth, heelCustom) == null)
             {
                 var heel = ClamshellParts.Spawn(foot, $"Foot_BackHalf_{footBackSet}",
-                    ClamshellMeshFactory.LengthwiseHalf(heelLen, footW * 0.92f, heelH, 0.10f, 0.6f, 0.06f, 0.8f), heelPos, facingBack, _rear);
+                    ClamshellMeshFactory.LengthwiseHalf(heelLen, footW * 0.92f, heelH, 0.10f, 0.6f, 0.06f, 0.8f), heelPos, facingBack, heelCol, false, heelCustom);
                 ClamshellFeatureKit.Build(heel.transform, footBackSet, false, new ClamshellFeatureKit.Frame
                 {
-                    width = footW * 0.92f, length = heelLen, depth = 0.04f, outer = heelH * 0.5f, sign = 1f, bandLo = -0.3f, bandHi = 0.2f, shellColor = _rear,
+                    width = footW * 0.92f, length = heelLen, depth = 0.04f, outer = heelH * 0.5f, sign = 1f, bandLo = -0.3f, bandHi = 0.2f, shellColor = heelCol, runtimeMaterial = heelCustom,
                 });
             }
 
@@ -685,10 +713,13 @@ namespace IronFauna.Clamshell
         {
             float sign = front ? 1f : -1f;
             Color color = front ? _front : _rear;
+            bool isCustom = false;
+            bool hasSlot = TrySlotFor(label, front, out ClamshellSlot slot);
+            if (hasSlot) color = ResolveSlotColor(slot, front, out isCustom);
             string halfName = front ? $"{label}_FrontHalf_{set}" : $"{label}_BackHalf_{set}";
 
             // Hand-modeled part? It already carries its own details, fitted into this slot's envelope.
-            if (TrySlotFor(label, front, out ClamshellSlot slot))
+            if (hasSlot)
             {
                 float outer = (dims.inner + dims.depth * 1.6f) * sign;
                 var target = new Bounds(
@@ -696,11 +727,11 @@ namespace IronFauna.Clamshell
                     new Vector3(dims.width, shellLength, dims.depth * 1.6f));
                 if (ClamshellMeshLibrary.TryGet(slot, set, target, out Mesh custom, out var roles))
                 {
-                    var go = ClamshellParts.Spawn(mount, halfName + "_Custom", custom, Vector3.zero, Quaternion.identity, color);
+                    var go = ClamshellParts.Spawn(mount, halfName + "_Custom", custom, Vector3.zero, Quaternion.identity, color, false, isCustom);
                     if (roles != null && roles.Length > 1)
                     {
                         var mats = new Material[roles.Length];
-                        for (int i = 0; i < roles.Length; i++) mats[i] = RoleMaterial(roles[i], color);
+                        for (int i = 0; i < roles.Length; i++) mats[i] = RoleMaterial(roles[i], color, isCustom);
                         go.GetComponent<MeshRenderer>().sharedMaterials = mats;
                     }
                     return;
@@ -708,7 +739,7 @@ namespace IronFauna.Clamshell
             }
 
             var mesh = ClamshellMeshFactory.ShellHalf(shellLength, dims.width, dims.depth, dims.inner, dims.bevel, sign);
-            var half = ClamshellParts.Spawn(mount, halfName, mesh, Vector3.zero, Quaternion.identity, color);
+            var half = ClamshellParts.Spawn(mount, halfName, mesh, Vector3.zero, Quaternion.identity, color, false, isCustom);
             ClamshellFeatureKit.Build(half.transform, set, front, new ClamshellFeatureKit.Frame
             {
                 width = dims.width,
@@ -719,6 +750,7 @@ namespace IronFauna.Clamshell
                 bandLo = bandLo,
                 bandHi = bandHi,
                 shellColor = color,
+                runtimeMaterial = isCustom,
             });
         }
 
@@ -728,20 +760,20 @@ namespace IronFauna.Clamshell
         /// Returns null when there is no model, so the caller builds the procedural half instead.
         /// <paramref name="widthScale"/> widens or narrows the model for Light and Heavy frames.
         /// </summary>
-        private GameObject TrySpawnLengthwise(Transform parent, string objName, string resource, Vector3 size, Vector3 pos, Quaternion rot, Color color, float widthScale = 1f)
+        private GameObject TrySpawnLengthwise(Transform parent, string objName, string resource, Vector3 size, Vector3 pos, Quaternion rot, Color color, float widthScale = 1f, bool isCustom = false)
         {
             if (!ClamshellMeshLibrary.TryGetLengthwise(resource, new Bounds(Vector3.zero, size), out Mesh custom, out var roles, widthScale)) return null;
-            var go = ClamshellParts.Spawn(parent, objName + "_Custom", custom, pos, rot, color);
+            var go = ClamshellParts.Spawn(parent, objName + "_Custom", custom, pos, rot, color, false, isCustom);
             if (roles != null && roles.Length > 1)
             {
                 var mats = new Material[roles.Length];
-                for (int i = 0; i < roles.Length; i++) mats[i] = RoleMaterial(roles[i], color);
+                for (int i = 0; i < roles.Length; i++) mats[i] = RoleMaterial(roles[i], color, isCustom);
                 go.GetComponent<MeshRenderer>().sharedMaterials = mats;
             }
             return go;
         }
 
-        private static Material RoleMaterial(ClamshellMeshLibrary.PartRole role, Color shell)
+        private static Material RoleMaterial(ClamshellMeshLibrary.PartRole role, Color shell, bool runtimeOnly = false)
         {
             switch (role)
             {
@@ -752,7 +784,7 @@ namespace IronFauna.Clamshell
                 case ClamshellMeshLibrary.PartRole.Glow: return IronFaunaMaterials.Get(IronFaunaPalette.CyanEnergy, true);
                 case ClamshellMeshLibrary.PartRole.Core: return IronFaunaMaterials.Get(IronFaunaPalette.OrangeJointCore, true);
                 case ClamshellMeshLibrary.PartRole.Copper: return IronFaunaMaterials.Get(IronFaunaPalette.CopperCoil, false);
-                default: return IronFaunaMaterials.Get(shell, false);
+                default: return IronFaunaMaterials.Get(shell, false, runtimeOnly);
             }
         }
 

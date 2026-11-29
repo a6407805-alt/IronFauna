@@ -154,8 +154,23 @@ namespace IronFauna.Gameplay
             // ---------------- motion state
             bool grounded = true, boosting = false;
             float walkSpeed = 3.9f;
-            Vector3 raw = (transform.position - _lastPos) / dt;
-            _velocity = Vector3.Lerp(_velocity, raw, 1f - Mathf.Exp(-10f * dt));
+            Vector3 delta = transform.position - _lastPos;
+            if (delta.sqrMagnitude > 4.5f)
+            {
+                // Teleported (respawn / ring-return): snap feet to rest positions smoothly without stretching
+                _velocity = Vector3.zero;
+                foreach (var leg in _legs)
+                {
+                    leg.plant = leg.footPos = GroundPoint(transform.TransformPoint(new Vector3(leg.restRootLocal.x, 0f, leg.restRootLocal.z)));
+                    leg.plantYaw = leg.liftYaw = transform.eulerAngles.y;
+                    leg.swinging = false;
+                }
+            }
+            else
+            {
+                Vector3 raw = Vector3.ClampMagnitude(delta / dt, walkSpeed * 2.1f);
+                _velocity = Vector3.Lerp(_velocity, raw, 1f - Mathf.Exp(-12f * dt));
+            }
             Vector3 vel = _velocity;
             _lastPos = transform.position;
             vel.y = 0f;
@@ -257,8 +272,10 @@ namespace IronFauna.Gameplay
                     {
                         float t = inSwing ? Mathf.Clamp01((p - g.duty) / (1f - g.duty)) : 1f;
                         float remaining = (1f - t) * (1f - g.duty) * cycle;
-                        Vector3 target = LandingPoint(leg, vel * (remaining + g.duty * cycle * 0.5f));
-                        float targetYaw = transform.eulerAngles.y;
+                        Vector3 leadVel = Vector3.ClampMagnitude(vel, walkSpeed * 1.85f);
+                        Vector3 target = LandingPoint(leg, leadVel * (remaining + g.duty * cycle * 0.5f));
+                        float turnDelta = Mathf.Clamp(Mathf.DeltaAngle(leg.liftYaw, transform.eulerAngles.y), -58f, 58f);
+                        float targetYaw = leg.liftYaw + turnDelta;
                         float e = t * t * (3f - 2f * t);
                         Vector3 flat = Vector3.Lerp(leg.liftPos, target, e);
                         float stride = Vector3.Distance(new Vector3(leg.liftPos.x, 0f, leg.liftPos.z), new Vector3(target.x, 0f, target.z));
@@ -495,6 +512,8 @@ namespace IronFauna.Gameplay
                 mat.mainTexture = puff;
                 renderer.sharedMaterial = mat;
             }
+            var dm = _dust.main;
+            dm.startColor = IronFaunaPalette.WithAlpha(IronFauna.Brawl.BrawlStageLook.CurrentDustColor, 0.28f);
             var emit = new ParticleSystem.EmitParams { position = at + Vector3.up * 0.05f, applyShapeToPosition = true };
             float scale = dustScale;
             _dust.Emit(emit, Mathf.RoundToInt(Mathf.Lerp(3f, 10f, strength) * scale));

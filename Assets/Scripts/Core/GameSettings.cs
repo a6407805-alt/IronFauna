@@ -25,6 +25,7 @@ namespace IronFauna.Core
         public static int Quality = -1;             // -1 = project default
         public static bool VSync = true;
         public static int FrameCapIndex = 1;        // 60 (only used with VSync off)
+        public static bool ShowControlsHud = true;
 
         private static bool _loaded;
 
@@ -48,6 +49,7 @@ namespace IronFauna.Core
             Quality = PlayerPrefs.GetInt(Prefix + "Quality", -1);
             VSync = PlayerPrefs.GetInt(Prefix + "VSync", 1) == 1;
             FrameCapIndex = Mathf.Clamp(PlayerPrefs.GetInt(Prefix + "FrameCap", 1), 0, FrameCaps.Length - 1);
+            ShowControlsHud = PlayerPrefs.GetInt(Prefix + "ControlsHud", 1) == 1;
             _loaded = true;
         }
 
@@ -64,6 +66,7 @@ namespace IronFauna.Core
             PlayerPrefs.SetInt(Prefix + "Quality", Quality);
             PlayerPrefs.SetInt(Prefix + "VSync", VSync ? 1 : 0);
             PlayerPrefs.SetInt(Prefix + "FrameCap", FrameCapIndex);
+            PlayerPrefs.SetInt(Prefix + "ControlsHud", ShowControlsHud ? 1 : 0);
             PlayerPrefs.Save();
         }
 

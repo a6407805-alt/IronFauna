@@ -42,7 +42,13 @@ namespace IronFauna.Clamshell
         Set07_Salvo,      // Flush micro-missile launcher doors / chaff & flare dispensers
         Set08_Goliath,    // Heavy pneumatic pile-driver rams / counterweight ballast tanks
         Set09_Mantis,     // Faceted radar-deflecting stealth prisms / baffled ECM shrouds
-        Set10_Aegis       // Slotted cyan hard-light projector rails / field-inverter packs
+        Set10_Aegis,      // Slotted cyan hard-light projector rails / field-inverter packs
+        Set11_Valkyrie,   // Swept aero wing-fins & intake vanes
+        Set12_Anvil,      // Sloped siege bunker plates & tow shackles
+        Set13_Ronin,      // Layered samurai lamellar plates & katana vents
+        Set14_Hazard,     // Industrial roll-cage bars & warning beacons
+        Set15_Wraith,     // Angular stealth cowls & silent heat pipes
+        Set16_Titan       // Twin dorsal reactor cores & hydraulic siege blocks
     }
 
     public enum LegPosePreset

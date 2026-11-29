@@ -34,6 +34,7 @@ namespace IronFauna.Brawl
         public float knockbackScale = 1f;
         public float knockbackTakenScale = 1f;
         public float limbTearScale = 1f;
+        public bool vampOnTear;
         [Tooltip("0 = Free-For-All, 1 = Allied Team (Players + Co-Op Bots), 2 = Enemy AI Team")]
         public int team;
         public string weightLabel = "MEDIUM";
@@ -347,8 +348,8 @@ namespace IronFauna.Brawl
             j.angularXMotion = j.angularYMotion = j.angularZMotion = ConfigurableJointMotion.Free;
             j.rotationDriveMode = RotationDriveMode.Slerp;
             j.projectionMode = JointProjectionMode.PositionAndRotation;
-            j.projectionDistance = 0.05f;
-            j.projectionAngle = 8f;
+            j.projectionDistance = 0.008f;
+            j.projectionAngle = 3f;
             j.enablePreprocessing = false;
             s.joint = j;
             s.startLocal = Quaternion.Inverse(s.parent.phys.rotation) * s.phys.rotation;
@@ -706,7 +707,9 @@ namespace IronFauna.Brawl
 
             if (_poise <= 0f && !IsKO) Knockdown(1.4f + damage * 0.03f);
             if (health <= 0f && !IsKO) KnockOut();
+            TriggerFlash(seg, damage >= 18f ? IronFaunaPalette.OrangeJointCore : IronFaunaPalette.OffWhitePanel, 0.075f);
             EmitHitSparks(point, Mathf.Clamp01(damage / 20f) + (ripped ? 0.8f : 0f));
+            if (ripped) EmitShockwave(point, IronFaunaPalette.OrangeJointCore, 1.15f);
             Hit?.Invoke(this, attacker, point, damage, power, ripped);
         }
 
@@ -949,6 +952,7 @@ namespace IronFauna.Brawl
         {
             if (ghost == null) return;
             if (netPuppet) TickPuppet(Time.deltaTime);
+            TickFlashes();
             foreach (var kv in _trails)
             {
                 var s = kv.Key;
@@ -956,6 +960,94 @@ namespace IronFauna.Brawl
                 bool mine = (ghost.StrikeActive || ghost.WindingUp) && ghost.StrikeLead == s.leadHand && ghost.StrikeIsKick == leg && !s.detached;
                 if (kv.Value != null) kv.Value.emitting = mine && !IsDown;
             }
+        }
+
+        private void LateUpdate()
+        {
+            ProjectVisualSockets();
+        }
+
+        private readonly Dictionary<Renderer, float> _flashUntil = new Dictionary<Renderer, float>();
+        private static MaterialPropertyBlock _flashMpb;
+
+        private void TriggerFlash(Segment seg, Color col, float duration)
+        {
+            if (seg == null || seg.phys == null) return;
+            if (_flashMpb == null) _flashMpb = new MaterialPropertyBlock();
+            _flashMpb.SetColor("_EmissionColor", col * 1.4f);
+            float until = Time.unscaledTime + duration;
+            foreach (var r in seg.phys.GetComponentsInChildren<Renderer>())
+            {
+                if (r == null || r is TrailRenderer || r is ParticleSystemRenderer) continue;
+                r.SetPropertyBlock(_flashMpb);
+                _flashUntil[r] = until;
+            }
+        }
+
+        private void TickFlashes()
+        {
+            if (_flashUntil.Count == 0) return;
+            float now = Time.unscaledTime;
+            var done = new List<Renderer>();
+            foreach (var kv in _flashUntil)
+            {
+                if (kv.Key == null || now >= kv.Value) done.Add(kv.Key);
+            }
+            foreach (var r in done)
+            {
+                if (r != null) r.SetPropertyBlock(null);
+                _flashUntil.Remove(r);
+            }
+        }
+
+        private static ParticleSystem _shockwave;
+
+        public static void EmitShockwave(Vector3 at, Color tint, float scale = 1f)
+        {
+            if (_shockwave == null)
+            {
+                Shader sh = Shader.Find("Universal Render Pipeline/Particles/Unlit");
+                if (sh == null) return;
+                var go = new GameObject("ShockwavePool") { hideFlags = HideFlags.DontSave };
+                _shockwave = go.AddComponent<ParticleSystem>();
+                _shockwave.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+                var main = _shockwave.main;
+                main.simulationSpace = ParticleSystemSimulationSpace.World;
+                main.startLifetime = new ParticleSystem.MinMaxCurve(0.32f, 0.58f);
+                main.startSpeed = new ParticleSystem.MinMaxCurve(5.5f, 12.5f);
+                main.startSize = new ParticleSystem.MinMaxCurve(0.55f, 1.35f);
+                main.gravityModifier = 0.25f;
+                main.maxParticles = 300;
+                main.playOnAwake = false;
+                var em = _shockwave.emission;
+                em.rateOverTime = 0f;
+                var shape = _shockwave.shape;
+                shape.shapeType = ParticleSystemShapeType.Circle;
+                shape.radius = 0.5f;
+                shape.rotation = new Vector3(-90f, 0f, 0f);
+                var col = _shockwave.colorOverLifetime;
+                col.enabled = true;
+                var grad = new Gradient();
+                grad.SetKeys(
+                    new[] { new GradientColorKey(IronFaunaPalette.UiNeutral, 0f), new GradientColorKey(IronFaunaPalette.UiNeutral, 1f) },
+                    new[] { new GradientAlphaKey(0.65f, 0f), new GradientAlphaKey(0f, 1f) });
+                col.color = grad;
+                var pr = go.GetComponent<ParticleSystemRenderer>();
+                var mat = new Material(sh) { hideFlags = HideFlags.DontSave };
+                mat.SetFloat("_Surface", 1f);
+                mat.SetOverrideTag("RenderType", "Transparent");
+                mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+                mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                mat.SetInt("_ZWrite", 0);
+                mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                pr.sharedMaterial = mat;
+            }
+            var m = _shockwave.main;
+            m.startColor = IronFaunaPalette.WithAlpha(tint, 0.72f);
+            m.startSpeed = new ParticleSystem.MinMaxCurve(5.5f * scale, 12.5f * scale);
+            var ep = new ParticleSystem.EmitParams { position = at + Vector3.up * 0.15f, applyShapeToPosition = true };
+            _shockwave.Emit(ep, Mathf.RoundToInt(18 * Mathf.Clamp(scale, 0.7f, 1.6f)));
         }
 
         /// <summary>A part hit something: strikes, wielded limbs, falls and thrown bodies all go through here.</summary>
@@ -1699,14 +1791,18 @@ namespace IronFauna.Brawl
         // ------------------------------------------------------------------ online (host streams poses, clients puppet)
         /// <summary>Online client: every segment is kinematic and follows the poses the host sends.</summary>
         public bool netPuppet { get; private set; }
-        private Vector3[] _netFromP, _netToP;
-        private Quaternion[] _netFromR, _netToR;
-        private float _netT, _netSpan = 0.05f, _netLastRecv;
+        private Vector3[] _netToP, _netVelP;
+        private Quaternion[] _netToR;
+        private bool _hasFirstNetPose;
+        private float _netLastRecv;
         private const float NetPosScale = 200f;   // 5 mm steps, +-163 m
+        private const float NetRelScale = 32f;    // ~3.1 cm coarse offset (sockets project to sub-mm in LateUpdate)
 
         public void EnterNetPuppet()
         {
             netPuppet = true;
+            _hasFirstNetPose = false;
+            _netLastRecv = 0f;
             if (_heldSeg != null) DropHold();
             foreach (var s in _segs)
             {
@@ -1716,32 +1812,99 @@ namespace IronFauna.Brawl
             }
         }
 
-        /// <summary>Host: every segment's position and rotation (14 bytes each).</summary>
+        /// <summary>Host: compact pose (pelvis world short3 + child relative sbyte3 + Smallest-Three uint32 rotation).</summary>
         public void WriteNetPose(System.IO.BinaryWriter w)
         {
-            w.Write((byte)_segs.Count);
-            foreach (var s in _segs)
+            int count = Mathf.Min(_segs.Count, 255);
+            w.Write((byte)count);
+            if (count == 0) return;
+
+            Vector3 pelvisP = _segs[0].phys != null ? _segs[0].phys.position : Vector3.zero;
+            ushort nearMask = 0;
+            for (int i = 1; i < count && i < 16; i++)
             {
-                Vector3 p = s.phys != null ? s.phys.position : Vector3.zero;
+                var s = _segs[i];
+                if (s.detached || s.phys == null) continue;
+                Vector3 d = s.phys.position - pelvisP;
+                if (Mathf.Abs(d.x) < 3.9f && Mathf.Abs(d.y) < 3.9f && Mathf.Abs(d.z) < 3.9f)
+                    nearMask |= (ushort)(1 << i);
+            }
+            w.Write(nearMask);
+
+            for (int i = 0; i < count; i++)
+            {
+                var s = _segs[i];
+                Vector3 p = s.phys != null ? s.phys.position : pelvisP;
                 Quaternion q = s.phys != null ? s.phys.rotation : Quaternion.identity;
-                w.Write(PackPos(p.x)); w.Write(PackPos(p.y)); w.Write(PackPos(p.z));
-                if (q.w < 0f) { q.x = -q.x; q.y = -q.y; q.z = -q.z; q.w = -q.w; }
-                w.Write(PackUnit(q.x)); w.Write(PackUnit(q.y)); w.Write(PackUnit(q.z)); w.Write(PackUnit(q.w));
+                if (i == 0 || i >= 16 || (nearMask & (1 << i)) == 0)
+                {
+                    w.Write(PackPos(p.x)); w.Write(PackPos(p.y)); w.Write(PackPos(p.z));
+                }
+                else
+                {
+                    Vector3 d = p - pelvisP;
+                    w.Write(PackRel(d.x)); w.Write(PackRel(d.y)); w.Write(PackRel(d.z));
+                }
+                w.Write(PackQuat(q));
             }
         }
 
         private static short PackPos(float v) => (short)Mathf.Clamp(Mathf.RoundToInt(v * NetPosScale), short.MinValue, short.MaxValue);
-        private static short PackUnit(float v) => (short)Mathf.Clamp(Mathf.RoundToInt(v * 32767f), -32767, 32767);
+        private static sbyte PackRel(float v) => (sbyte)Mathf.Clamp(Mathf.RoundToInt(v * NetRelScale), -127, 127);
 
-        /// <summary>Client: reads a pose written by <see cref="WriteNetPose"/> and starts blending to it.</summary>
+        private static uint PackQuat(Quaternion q)
+        {
+            float ax = Mathf.Abs(q.x), ay = Mathf.Abs(q.y), az = Mathf.Abs(q.z), aw = Mathf.Abs(q.w);
+            uint maxIdx = 0;
+            float maxVal = ax;
+            if (ay > maxVal) { maxIdx = 1; maxVal = ay; }
+            if (az > maxVal) { maxIdx = 2; maxVal = az; }
+            if (aw > maxVal) { maxIdx = 3; }
+
+            float sign = maxIdx == 0 ? (q.x < 0f ? -1f : 1f)
+                       : maxIdx == 1 ? (q.y < 0f ? -1f : 1f)
+                       : maxIdx == 2 ? (q.z < 0f ? -1f : 1f)
+                       : (q.w < 0f ? -1f : 1f);
+            float a, b, c;
+            if (maxIdx == 0)      { a = q.y; b = q.z; c = q.w; }
+            else if (maxIdx == 1) { a = q.x; b = q.z; c = q.w; }
+            else if (maxIdx == 2) { a = q.x; b = q.y; c = q.w; }
+            else                  { a = q.x; b = q.y; c = q.z; }
+            a *= sign; b *= sign; c *= sign;
+
+            const float invRange = 1.41421356f; // sqrt(2)
+            uint qa = (uint)Mathf.Clamp(Mathf.RoundToInt((a * invRange * 0.5f + 0.5f) * 1023f), 0, 1023);
+            uint qb = (uint)Mathf.Clamp(Mathf.RoundToInt((b * invRange * 0.5f + 0.5f) * 1023f), 0, 1023);
+            uint qc = (uint)Mathf.Clamp(Mathf.RoundToInt((c * invRange * 0.5f + 0.5f) * 1023f), 0, 1023);
+            return (maxIdx << 30) | (qa << 20) | (qb << 10) | qc;
+        }
+
+        private static Quaternion UnpackQuat(uint packed)
+        {
+            uint maxIdx = (packed >> 30) & 3u;
+            const float range = 0.70710678f;
+            float a = (((packed >> 20) & 1023u) / 1023f * 2f - 1f) * range;
+            float b = (((packed >> 10) & 1023u) / 1023f * 2f - 1f) * range;
+            float c = ((packed & 1023u) / 1023f * 2f - 1f) * range;
+            float w = Mathf.Sqrt(Mathf.Max(0f, 1f - a * a - b * b - c * c));
+            if (maxIdx == 0) return new Quaternion(w, a, b, c);
+            if (maxIdx == 1) return new Quaternion(a, w, b, c);
+            if (maxIdx == 2) return new Quaternion(a, b, w, c);
+            return new Quaternion(a, b, c, w);
+        }
+
+        /// <summary>Client: reads a pose written by <see cref="WriteNetPose"/> and updates smoothing targets.</summary>
         public void ReadNetPose(System.IO.BinaryReader r)
         {
             int n = r.ReadByte();
+            if (n == 0) return;
+            ushort nearMask = r.ReadUInt16();
             bool match = n == _segs.Count;
             if (match && (_netToP == null || _netToP.Length != n))
             {
-                _netFromP = new Vector3[n]; _netToP = new Vector3[n];
-                _netFromR = new Quaternion[n]; _netToR = new Quaternion[n];
+                _netToP = new Vector3[n];
+                _netVelP = new Vector3[n];
+                _netToR = new Quaternion[n];
                 for (int i = 0; i < n; i++)
                 {
                     var t = _segs[i].phys;
@@ -1749,36 +1912,67 @@ namespace IronFauna.Brawl
                     _netToR[i] = t != null ? t.rotation : Quaternion.identity;
                 }
             }
+
+            float now = Time.unscaledTime;
+            float recvDt = _netLastRecv > 0f ? Mathf.Clamp(now - _netLastRecv, 0.015f, 0.15f) : (1f / 30f);
+            Vector3 pelvisP = Vector3.zero;
+
             for (int i = 0; i < n; i++)
             {
-                Vector3 p = new Vector3(r.ReadInt16(), r.ReadInt16(), r.ReadInt16()) / NetPosScale;
-                var q = new Quaternion(r.ReadInt16() / 32767f, r.ReadInt16() / 32767f, r.ReadInt16() / 32767f, r.ReadInt16() / 32767f);
+                Vector3 p;
+                if (i == 0 || i >= 16 || (nearMask & (1 << i)) == 0)
+                {
+                    p = new Vector3(r.ReadInt16(), r.ReadInt16(), r.ReadInt16()) / NetPosScale;
+                    if (i == 0) pelvisP = p;
+                }
+                else
+                {
+                    p = pelvisP + new Vector3(r.ReadSByte(), r.ReadSByte(), r.ReadSByte()) / NetRelScale;
+                }
+                Quaternion q = UnpackQuat(r.ReadUInt32());
                 if (!match) continue;
-                var t = _segs[i].phys;
-                _netFromP[i] = t != null ? t.position : p;
-                _netFromR[i] = t != null ? t.rotation : q;
+
+                if (_hasFirstNetPose)
+                {
+                    Vector3 rawVel = (p - _netToP[i]) / recvDt;
+                    const float maxSpd = 18f;
+                    if (rawVel.sqrMagnitude > maxSpd * maxSpd) rawVel = rawVel.normalized * maxSpd;
+                    _netVelP[i] = Vector3.Lerp(_netVelP[i], rawVel, 0.55f);
+                }
+                else
+                {
+                    _netVelP[i] = Vector3.zero;
+                }
+
                 _netToP[i] = p;
-                float m = Mathf.Sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
-                _netToR[i] = m > 0.0001f ? new Quaternion(q.x / m, q.y / m, q.z / m, q.w / m) : Quaternion.identity;
+                _netToR[i] = q;
+
+                var t = _segs[i].phys;
+                if (!_hasFirstNetPose || (t != null && (t.position - p).sqrMagnitude > 3.5f * 3.5f))
+                {
+                    _netVelP[i] = Vector3.zero;
+                    if (_segs[i].rb != null) { _segs[i].rb.position = p; _segs[i].rb.rotation = q; }
+                    if (t != null) t.SetPositionAndRotation(p, q);
+                }
             }
             if (!match) return;
-            float now = Time.unscaledTime;
-            _netSpan = Mathf.Clamp(now - _netLastRecv, 0.02f, 0.15f);
+            _hasFirstNetPose = true;
             _netLastRecv = now;
-            _netT = 0f;
         }
 
         private void TickPuppet(float dt)
         {
-            if (_netToP == null || _netToP.Length != _segs.Count) return;
-            _netT += dt;
-            float k = Mathf.Clamp01(_netT / _netSpan);
+            if (!_hasFirstNetPose || _netToP == null || _netToP.Length != _segs.Count) return;
+            float sinceRecv = Mathf.Clamp(Time.unscaledTime - _netLastRecv, 0f, 0.06f);
+            float posAlpha = 1f - Mathf.Exp(-28f * dt);
+            float rotAlpha = 1f - Mathf.Exp(-32f * dt);
             for (int i = 0; i < _segs.Count; i++)
             {
                 var s = _segs[i];
                 if (s.phys == null) continue;
-                Vector3 p = Vector3.LerpUnclamped(_netFromP[i], _netToP[i], k);
-                Quaternion q = Quaternion.Slerp(_netFromR[i], _netToR[i], k);
+                Vector3 targetP = _netToP[i] + _netVelP[i] * (sinceRecv * 0.65f);
+                Vector3 p = Vector3.Lerp(s.phys.position, targetP, posAlpha);
+                Quaternion q = Quaternion.Slerp(s.phys.rotation, _netToR[i], rotAlpha);
                 if (s.rb != null) { s.rb.position = p; s.rb.rotation = q; }
                 s.phys.SetPositionAndRotation(p, q);
             }
@@ -1836,17 +2030,34 @@ namespace IronFauna.Brawl
                 Vector3 want = s.parent.rb.position + s.parent.rb.rotation * Vector3.Scale(s.joint.connectedAnchor, s.parent.phys.lossyScale);
                 Vector3 have = s.rb.position + s.rb.rotation * Vector3.Scale(s.joint.anchor, s.phys.lossyScale);
                 Vector3 err = want - have;
-                if (err.sqrMagnitude > 0.025f * 0.025f && err.sqrMagnitude < 4f) s.rb.position += err;
+                if (err.sqrMagnitude > 0.005f * 0.005f && err.sqrMagnitude < 4f) s.rb.position += err;
+            }
+        }
+
+        /// <summary>Clamps interpolated segment transforms onto their joint sockets right before rendering so sprints/turns never gap.</summary>
+        private void ProjectVisualSockets()
+        {
+            foreach (var s in _segs)
+            {
+                if (s.joint == null || s.parent == null || s.detached || s.rb == null || (!netPuppet && s.rb.isKinematic) || s.parent.phys == null || s.phys == null) continue;
+                Vector3 want = s.parent.phys.position + s.parent.phys.rotation * Vector3.Scale(s.joint.connectedAnchor, s.parent.phys.lossyScale);
+                Vector3 have = s.phys.position + s.phys.rotation * Vector3.Scale(s.joint.anchor, s.phys.lossyScale);
+                Vector3 err = want - have;
+                if (err.sqrMagnitude > 0.003f * 0.003f && err.sqrMagnitude < 4f)
+                {
+                    s.phys.position += err;
+                    if (netPuppet) s.rb.position = s.phys.position;
+                }
             }
         }
 
         private static readonly LimbId[] NetLimbs = { LimbId.ArmL, LimbId.ArmR, LimbId.LegL, LimbId.LegR, LimbId.Head };
 
-        /// <summary>Host: hull, poise, KO and limb health.</summary>
+        /// <summary>Host: hull, poise, KO and limb health (compact 12-byte status).</summary>
         public void WriteNetStatus(System.IO.BinaryWriter w)
         {
-            w.Write(health);
-            w.Write(maxHealth);
+            w.Write((ushort)Mathf.Clamp(Mathf.RoundToInt(health * 5f), 0, ushort.MaxValue));
+            w.Write((ushort)Mathf.Clamp(Mathf.RoundToInt(maxHealth * 5f), 1, ushort.MaxValue));
             w.Write((byte)Mathf.RoundToInt(Poise01 * 255f));
             w.Write(IsKO);
             byte lost = 0;
@@ -1861,8 +2072,8 @@ namespace IronFauna.Brawl
         /// <summary>Client: applies what <see cref="WriteNetStatus"/> wrote.</summary>
         public void ReadNetStatus(System.IO.BinaryReader r)
         {
-            health = r.ReadSingle();
-            maxHealth = r.ReadSingle();
+            health = r.ReadUInt16() / 5f;
+            maxHealth = Mathf.Max(1f, r.ReadUInt16() / 5f);
             _poise = r.ReadByte() / 255f * poiseMax;
             bool ko = r.ReadBoolean();
             var lh = new float[NetLimbs.Length];
@@ -1886,8 +2097,12 @@ namespace IronFauna.Brawl
                 IsKO = false;
                 if (ghost != null) ghost.suppressed = false;
             }
-            if (limbsChanged && ghost != null)
-                ghost.SetLimbState(!_lost.Contains(LimbId.ArmL), !_lost.Contains(LimbId.ArmR), !_lost.Contains(LimbId.LegL), !_lost.Contains(LimbId.LegR));
+            if (limbsChanged)
+            {
+                foreach (var s in _segs) if (_lost.Contains(s.limb)) s.detached = true;
+                if (ghost != null)
+                    ghost.SetLimbState(!_lost.Contains(LimbId.ArmL), !_lost.Contains(LimbId.ArmR), !_lost.Contains(LimbId.LegL), !_lost.Contains(LimbId.LegR));
+            }
         }
 
         /// <summary>Client: shows a hit the host reported (sparks, and the Hit event drives sounds / camera shake / popups).</summary>

@@ -83,7 +83,8 @@ namespace IronFauna.Menu
                 MenuUI.Size(add, 58f);
             }
             MenuUI.Spacer(_pilotList, 0f, flexible: true);
-            var back = MenuUI.CreateButton(_pilotList, "BACK", 22, IronFaunaPalette.UiButton, IronFaunaPalette.UiSelect, IronFaunaPalette.UiText, ShowTitle);
+            var back = MenuUI.CreateButton(_pilotList, _onReturnToMatch != null ? "BACK TO LOBBY" : "BACK", 22, IronFaunaPalette.UiButton, IronFaunaPalette.UiSelect, IronFaunaPalette.UiText,
+                () => { if (_onReturnToMatch != null) ReturnToMatchFromGarage(); else ShowTitle(); });
             MenuUI.Size(back, 54f);
 
             // ---- right: selected pilot
@@ -142,11 +143,11 @@ namespace IronFauna.Menu
 
             var bm = MenuUI.NewRect(_pilotDetail, "BlackMarket");
             MenuUI.Place(bm, new Vector2(0.55f, 0.08f), new Vector2(1f, 0.78f), new Vector2(12f, 0f), Vector2.zero);
-            MenuUI.VStack(bm.gameObject, 8f, 0);
+            MenuUI.VStack(bm.gameObject, 6f, 0);
             var bh = MenuUI.Label(bm, "BLACK MARKET CHIPS  (ILLEGAL)", 22, IronFaunaPalette.CrimsonFront, TextAnchor.MiddleLeft, FontStyle.Bold);
-            MenuUI.Size(bh, 32f);
-            var warn = MenuUI.Label(bm, "BIG BOOSTS - BUT A CHIP CAN BURN OUT AFTER ANY MATCH AND BE LOST.", 15, IronFaunaPalette.OrangeJointCore, TextAnchor.MiddleLeft, FontStyle.Bold);
-            MenuUI.Size(warn, 22f);
+            MenuUI.Size(bh, 30f);
+            var warn = MenuUI.Label(bm, "OVERPRICED PROTOTYPES WITH REAL COMBAT TRADE-OFFS — VISIBLE HARDWARE ON YOUR MECH.", 14, IronFaunaPalette.OrangeJointCore, TextAnchor.MiddleLeft, FontStyle.Bold);
+            MenuUI.Size(warn, 20f);
             MenuUI.Fit(warn, 9);
             foreach (var c in PilotUpgrades.Chips) ChipRow(bm, pilot, c);
 
@@ -196,22 +197,32 @@ namespace IronFauna.Menu
         private void ChipRow(Transform parent, PilotProfile p, PilotChip c)
         {
             bool owned = p.chips.Contains(c.id);
+            bool active = owned && p.IsChipActive(c.id);
             var row = MenuUI.Panel(parent, "Chip_" + c.id, IronFaunaPalette.WithAlpha(IronFaunaPalette.Lerp(IronFaunaPalette.DarkIron, IronFaunaPalette.MaroonRear, 0.45f), 0.92f));
-            MenuUI.Size(row, 68f);
-            var name = MenuUI.Label(row.transform, c.name, 19, owned ? IronFaunaPalette.CyanEnergy : IronFaunaPalette.UiText, TextAnchor.MiddleLeft, FontStyle.Bold);
-            MenuUI.Place(name.rectTransform, new Vector2(0f, 0.5f), new Vector2(0.6f, 1f), new Vector2(12f, 0f), Vector2.zero);
+            MenuUI.Size(row, 58f);
+            var name = MenuUI.Label(row.transform, c.name, 18, active ? IronFaunaPalette.CyanEnergy : owned ? IronFaunaPalette.HazardYellow : IronFaunaPalette.UiText, TextAnchor.MiddleLeft, FontStyle.Bold);
+            MenuUI.Place(name.rectTransform, new Vector2(0f, 0.5f), new Vector2(0.62f, 1f), new Vector2(12f, 0f), Vector2.zero);
             MenuUI.Fit(name, 10);
-            var desc = MenuUI.Label(row.transform, $"{c.desc}  //  {Mathf.RoundToInt(c.burnoutChance * 100f)}% BURNOUT", 13, IronFaunaPalette.OrangeJointCore, TextAnchor.MiddleLeft, FontStyle.Bold);
-            MenuUI.Place(desc.rectTransform, new Vector2(0f, 0.06f), new Vector2(0.62f, 0.5f), new Vector2(12f, 0f), Vector2.zero);
+            var desc = MenuUI.Label(row.transform, c.desc, 13, IronFaunaPalette.OrangeJointCore, TextAnchor.MiddleLeft, FontStyle.Bold);
+            MenuUI.Place(desc.rectTransform, new Vector2(0f, 0.06f), new Vector2(0.64f, 0.5f), new Vector2(12f, 0f), Vector2.zero);
             MenuUI.Fit(desc, 8);
-            string label = owned ? "INSTALLED" : p.Level < c.minLevel ? $"NEEDS LV {c.minLevel}" : $"BUY  {c.cost}";
-            var btn = MenuUI.CreateButton(row.transform, label, 17, IronFaunaPalette.CrimsonFront, IronFaunaPalette.OrangeJointCore, IronFaunaPalette.UiText, () =>
+            string label = owned ? (active ? "FITTED (ON)" : "OFF (FIT)") : p.Level < c.minLevel ? $"NEEDS LV {c.minLevel}" : $"BUY {c.cost}";
+            Color btnCol = active ? IronFaunaPalette.UiSelect : owned ? IronFaunaPalette.UiButton : IronFaunaPalette.CrimsonFront;
+            var btn = MenuUI.CreateButton(row.transform, label, 16, btnCol, IronFaunaPalette.OrangeJointCore, IronFaunaPalette.UiText, () =>
             {
-                _pilotStatus = PilotUpgrades.BuyChip(p, c) ? $"{c.name} INSTALLED. HOPE IT HOLDS." : "NOT ENOUGH SCRAP.";
+                if (owned)
+                {
+                    PilotUpgrades.ToggleChip(p, c.id);
+                    _pilotStatus = p.IsChipActive(c.id) ? $"{c.name} FITTED ON CHASSIS." : $"{c.name} UNEQUIPPED.";
+                }
+                else
+                {
+                    _pilotStatus = PilotUpgrades.BuyChip(p, c) ? $"{c.name} BOLTED ONTO YOUR RIG." : "NOT ENOUGH SCRAP.";
+                }
                 RebuildPilots();
             });
-            MenuUI.Place((RectTransform)btn.transform, new Vector2(0.64f, 0.14f), new Vector2(1f, 0.86f), Vector2.zero, new Vector2(-8f, 0f));
-            btn.interactable = !owned && p.Level >= c.minLevel && p.scrap >= c.cost;
+            MenuUI.Place((RectTransform)btn.transform, new Vector2(0.65f, 0.14f), new Vector2(1f, 0.86f), Vector2.zero, new Vector2(-8f, 0f));
+            btn.interactable = owned || (p.Level >= c.minLevel && p.scrap >= c.cost);
         }
     }
 }

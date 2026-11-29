@@ -152,24 +152,16 @@ namespace IronFauna.Brawl
         private MechLoadout _loadout;
         private Camera _camera;
         private Transform _arena;
-        private RectTransform _hpBar, _hpGhostBar, _poiseBar, _staminaBar;
-        private Image _staminaFill;
-        private Text _staminaValueText;
-        private Text _hpValueText, _poiseValueText, _scoreboardTitle;
         private BrawlHudExtras _hudExtras;
         // who last hit each fighter (for crediting knockouts to the player: multi-KO / spree callouts)
         private readonly Dictionary<MechRagdoll, (MechRagdoll by, float t)> _lastHitBy = new Dictionary<MechRagdoll, (MechRagdoll by, float t)>();
-        private readonly Image[] _limbBadgeImgs = new Image[4];
-        private readonly Text[] _limbBadgeTexts = new Text[4];
-        private float _hpGhostFill = 1f, _poiseSmoothFill = 1f;
-        private Text _banner, _alive, _moveLabel, _stageHeader, _postureLabel;
+        private Text _banner, _moveLabel;
         private MechBoxerPlayerInput _input;
         private MechBrawlNet _net;
         private BrawlAnnouncer _announcer;
         private TournamentState _tournament;
         private TournamentBracketOverlay _bracketOverlay;
         private TournamentRepairBay _repairBay;
-        private string _inspectionNote;
         private float _bannerT, _resetT = -1f, _targetT;
         private bool _roundWon;
         private float _savedFixedDt;
@@ -199,7 +191,6 @@ namespace IronFauna.Brawl
                 BoxingSfx.Attach(_camera.gameObject);
             }
             _net = gameObject.AddComponent<MechBrawlNet>();
-            if (config.mode == BrawlGameMode.TournamentCampaign) config.netRole = BrawlNetRole.Offline;   // the tournament is local only
             if (config.netRole == BrawlNetRole.Client) config.localPlayers = 1;
             if (config.netRole != BrawlNetRole.Offline)
             {
@@ -210,10 +201,16 @@ namespace IronFauna.Brawl
             _pause = gameObject.AddComponent<BrawlPauseMenu>();
             _pause.freezeTime = config.netRole == BrawlNetRole.Offline;   // online the fight goes on for everyone else
             _pause.allowRestart = config.netRole != BrawlNetRole.Client && config.mode != BrawlGameMode.TournamentCampaign;
+            _pause.allowReturnToLobby = NetHost;
             _pause.onRestart = StartRound;
+            _pause.onReturnToLobby = HostReturnToLobby;
             _pause.onQuitToMenu = Exit;
             BuildHud();
-            if (config.mode == BrawlGameMode.TournamentCampaign)
+            if (NetHost || NetClient)
+            {
+                EnterLobby(NetHost);
+            }
+            else if (config.mode == BrawlGameMode.TournamentCampaign)
             {
                 _tournament = new TournamentState();
                 _tournament.GenerateNewBracket(_loadout);
@@ -225,7 +222,7 @@ namespace IronFauna.Brawl
             }
             else
             {
-                if (!NetClient) StartRound();   // a client waits for the host's round setup
+                StartRound();
                 Cursor.lockState = CursorLockMode.Locked;
                 Cursor.visible = false;
             }
@@ -235,26 +232,31 @@ namespace IronFauna.Brawl
         {
             if (_bracketOverlay == null || _tournament == null) return;
             MenuMusic.Play("tournament");   // the bracket between bouts used to be silent
+            if (_pause != null) _pause.lockCursorOnClose = false;
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
             if (_repairBay != null) _repairBay.Hide();
+            if (NetHost) BroadcastLobbyState($"HOST IN TOURNAMENT BRACKET — {_tournament.CurrentRoundName}");
             _bracketOverlay.Show(
                 _tournament,
-                Mathf.Clamp(config.localPlayers, 1, 4),
+                Mathf.Clamp(config.localPlayers, 1, 4) + (NetHost && _net != null ? _net.Players.Count : 0),
                 onFight: LaunchTournamentBout,
                 onRematch: () => { _tournament.PrepareRematch(); LaunchTournamentBout(); },
                 onNewTournament: () => { _tournament.GenerateNewBracket(_loadout); ShowTournamentBracket(); },
                 onMainMenu: Exit,
-                onRepairBay: ShowRepairBay);
+                onRepairBay: ShowRepairBay,
+                onGarage: () => OpenLobbyGarage(false));
         }
 
         private void ShowRepairBay()
         {
             if (_repairBay == null || _tournament == null) return;
             MenuMusic.Play("garage");
+            if (_pause != null) _pause.lockCursorOnClose = false;
             if (_bracketOverlay != null) _bracketOverlay.Hide();
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
+            if (NetHost) BroadcastLobbyState($"HOST IN REPAIR BAY — {_tournament.CurrentRoundName}");
             _repairBay.Show(_tournament.garage, ShowTournamentBracket);
         }
 
@@ -262,14 +264,10 @@ namespace IronFauna.Brawl
         {
             if (_bracketOverlay != null) _bracketOverlay.Hide();
             if (_repairBay != null) _repairBay.Hide();
+            if (_pause != null) _pause.lockCursorOnClose = true;
             Cursor.lockState = CursorLockMode.Locked;
             Cursor.visible = false;
-            // Officials inspect the rig before every bout: black-market mods may be confiscated and fined.
-            _inspectionNote = _tournament != null ? _tournament.garage.RunInspection() : null;
-            if (_inspectionNote != null) _tournament.lastRoundFeed = _inspectionNote;
-            if (_inspectionNote != null && _announcer != null) _announcer.OnInspectionBust();
             StartRound();
-            if (_inspectionNote != null) Banner("INSPECTION BUST! ILLEGAL MODS CONFISCATED", 3.2f);
         }
 
         // ------------------------------------------------------------------ round & campaign
@@ -312,6 +310,13 @@ namespace IronFauna.Brawl
             var remotes = NetHost ? _net.Players : null;
             int remoteCount = remotes != null ? remotes.Count : 0;
             int total = Mathf.Min(8, Mathf.Max(config.totalFighters, Mathf.Max(2, localCount + remoteCount + 1)));
+            int humanCount = localCount + remoteCount;
+            int coopAllies = Mathf.Max(humanCount, 3);
+            if (config.mode == BrawlGameMode.CoopCampaign)
+            {
+                int coopEnemies = Mathf.Clamp(4 + config.campaignAct / 2 + Mathf.Max(0, humanCount - 3), 4, 6);
+                total = Mathf.Min(9, coopAllies + coopEnemies);
+            }
 
             for (int i = 0; i < total; i++)
             {
@@ -321,14 +326,12 @@ namespace IronFauna.Brawl
                 bool isBoss = false;
                 if (config.mode == BrawlGameMode.CoopCampaign)
                 {
-                    // Co-Op Campaign: up to 3 Allied slots (all local players + co-op AI allies) vs 5 Enemy AI wave/boss slots
-                    int allyCount = Mathf.Max(localCount + remoteCount, 3);
-                    team = i < allyCount ? 1 : 2;
-                    isBoss = (config.campaignAct == 4 && i == total - 1) || (config.campaignAct >= 2 && i == total - 1);
+                    team = i < coopAllies ? 1 : 2;
+                    isBoss = i == total - 1;
                 }
                 else if (config.mode == BrawlGameMode.TeamBrawl)
                 {
-                    team = (i < total / 2 || isLocalPlayer) ? 1 : 2;
+                    team = (i < total / 2 || isLocalPlayer || rp != null) ? 1 : 2;
                 }
 
                 float ang = i * Mathf.PI * 2f / total;
@@ -359,6 +362,8 @@ namespace IronFauna.Brawl
                 else if (pilot != null)
                 {
                     l = pilot.loadout.Clone();
+                    if (l.visualMods == null) l.visualMods = new List<string>();
+                    IronFauna.Pilots.PilotUpgrades.CollectVisualMods(pilot, l.visualMods);
                     label = localCount > 1 ? $"P{i + 1} {pilot.name}" : pilot.name;
                 }
                 else if (i == 0)
@@ -374,15 +379,20 @@ namespace IronFauna.Brawl
                 }
                 else if (isBoss)
                 {
-                    l = MechLoadout.CreatePreset(2, out _, out _); // Goliath Juggernaut Boss
-                    l.paintScheme = 0;
-                    label = config.campaignAct == 4 ? "APEX GOLIATH [BOSS]" : "IRON ENFORCER [BOSS]";
-                    hpMult = config.campaignAct == 4 ? 1.85f : 1.45f;
+                    BuildCoopActBoss(config.campaignAct, out l, out label, out hpMult, out float? bossScale);
+                    Camera playerCamB = null;
+                    var bossSpawned = Spawn(label, l, pos, yaw, false, -1, team, true, hpMult, playerCamB, Mathf.Clamp(0.68f + config.campaignAct * 0.05f, 0.68f, 0.98f), bossScale);
+                    ApplyBossBuffs(bossSpawned, config.campaignAct >= 6 ? 2 : 1);
+                    _fighters.Add(bossSpawned);
+                    _ragdollList.Add(bossSpawned.ragdoll);
+                    continue;
                 }
                 else
                 {
                     int presetIdx = SelectPresetForSlot(i, team);
                     l = MechLoadout.CreatePreset(presetIdx, out string presetName, out _);
+                    string[] botMods = { "frame", "knuckle", "servo", "coolant", "joints", "gyro" };
+                    l.visualMods.Add(botMods[i % botMods.Length]);
                     string shortTitle = presetName.Split(' ')[0];
                     label = team == 1 ? $"ALLY {shortTitle}" : $"{shortTitle} {i}";
                     if (config.mode == BrawlGameMode.CoopCampaign)
@@ -414,7 +424,6 @@ namespace IronFauna.Brawl
             }
 
             Retarget();
-            UpdateStageHeader();
             if (NetHost) BroadcastSetup();
             if (config.mode == BrawlGameMode.CoopCampaign)
             {
@@ -429,17 +438,61 @@ namespace IronFauna.Brawl
             }
         }
 
+        private static void BuildCoopActBoss(int act, out MechLoadout l, out string label, out float hpMult, out float? scale)
+        {
+            switch (act)
+            {
+                case 0:
+                    l = MechLoadout.CreatePreset(3, out _, out _); l.paintScheme = 6;
+                    l.visualMods.Add("spikes"); l.visualMods.Add("frame");
+                    label = "SCRAP KING [ACT I BOSS]"; hpMult = 1.35f; scale = 1.18f;
+                    break;
+                case 1:
+                    l = MechLoadout.CreatePreset(8, out _, out _); l.paintScheme = 1;
+                    l.visualMods.Add("lead"); l.visualMods.Add("knuckle");
+                    label = "MESA CRUSHER [ACT II BOSS]"; hpMult = 1.45f; scale = 1.22f;
+                    break;
+                case 2:
+                    l = MechLoadout.CreatePreset(7, out _, out _); l.paintScheme = 4;
+                    l.visualMods.Add("breaker"); l.visualMods.Add("gyro");
+                    label = "TIMBER COLOSSUS [ACT III BOSS]"; hpMult = 1.55f; scale = 1.24f;
+                    break;
+                case 3:
+                    l = MechLoadout.CreatePreset(5, out _, out _); l.paintScheme = 2;
+                    l.visualMods.Add("plating"); l.visualMods.Add("anchors");
+                    label = "FROST JUGGERNAUT [ACT IV BOSS]"; hpMult = 1.65f; scale = 1.26f;
+                    break;
+                case 4:
+                    l = MechLoadout.CreatePreset(6, out _, out _); l.paintScheme = 5;
+                    l.visualMods.Add("overclock"); l.visualMods.Add("nitro");
+                    label = "NEON ENFORCER [ACT V BOSS]"; hpMult = 1.75f; scale = 1.28f;
+                    break;
+                case 5:
+                    l = MechLoadout.CreatePreset(2, out _, out _); l.paintScheme = 0;
+                    l.visualMods.Add("plating"); l.visualMods.Add("lead"); l.visualMods.Add("vamp");
+                    label = "CRUCIBLE ANVIL [ACT VI BOSS]"; hpMult = 1.90f; scale = 1.32f;
+                    break;
+                default:
+                    l = MechLoadout.CreatePreset(2, out _, out _); l.paintScheme = 0;
+                    l.visualMods.Add("overclock"); l.visualMods.Add("plating"); l.visualMods.Add("spikes"); l.visualMods.Add("berserk");
+                    label = "ORBITAL APEX [FINAL BOSS]"; hpMult = 2.15f; scale = 1.38f;
+                    break;
+            }
+        }
+
         private int SelectPresetForSlot(int slot, int team)
         {
             if (config.mode == BrawlGameMode.CoopCampaign && team == 2)
             {
                 switch (config.campaignAct)
                 {
-                    case 0: return (slot % 2 == 0) ? 1 : 4; // Act 1: Light Strikers (Mantis / Afterburn)
-                    case 1: return (slot % 2 == 0) ? 3 : 7; // Act 2: Jiu-Jitsu & Clinch (Ripjaw / Voltaic)
-                    case 2: return (slot % 3 == 0) ? 6 : 9; // Act 3: Glacier Counter & Boxers
-                    case 3: return (slot % 2 == 0) ? 2 : 5; // Act 4: Foundry Heavyweights (Goliath / Bastion)
-                    default: return (slot + 1) % MechLoadout.PresetCount;
+                    case 0: return (slot % 2 == 0) ? 1 : 4; // Act I: Scrapyard Light Strikers
+                    case 1: return (slot % 2 == 0) ? 3 : 7; // Act II: Mesa Clinch & Jiu-Jitsu
+                    case 2: return (slot % 2 == 0) ? 4 : 9; // Act III: Redwood Agility & Counters
+                    case 3: return (slot % 2 == 0) ? 6 : 9; // Act IV: Glacier Precision & Tank
+                    case 4: return (slot % 2 == 0) ? 6 : 7; // Act V: Neo-Metro Cyber Boxers
+                    case 5: return (slot % 2 == 0) ? 2 : 5; // Act VI: Foundry Heavyweights
+                    default: return (slot + 2) % MechLoadout.PresetCount; // Act VII: Elite Mix
                 }
             }
             return (slot * 3 + 1) % MechLoadout.PresetCount;
@@ -501,27 +554,39 @@ namespace IronFauna.Brawl
         private void SpawnTournamentBout(int localCount)
         {
             var opp = _tournament.CurrentOpponent;
-            float faceOffRadius = localCount > 1 ? 8.5f : 6.8f;
+            var remotes = NetHost ? _net.Players : null;
+            int remoteCount = remotes != null ? remotes.Count : 0;
+            int teamSize = localCount + remoteCount;
+            float faceOffRadius = teamSize > 1 ? 8.5f : 6.8f;
 
-            // Team 1: Player (and local co-op tag partners if localPlayers > 1)
-            for (int i = 0; i < localCount; i++)
+            // Team 1: Player (and local co-op / online friends if > 1)
+            for (int i = 0; i < teamSize; i++)
             {
-                float lat = localCount == 1 ? 0f : Mathf.Lerp(-2.6f, 2.6f, i / (float)(localCount - 1));
+                bool isLocalPlayer = i < localCount;
+                var rp = !isLocalPlayer && remotes != null ? remotes[i - localCount] : null;
+                float lat = teamSize == 1 ? 0f : Mathf.Lerp(-3.2f, 3.2f, i / (float)(teamSize - 1));
                 Vector3 pos = new Vector3(lat, 0f, -faceOffRadius);
                 pos.y = MechBoxer.TryGround(pos + Vector3.up * 25f, out float gy) ? gy : ArenaTop;
 
                 MechLoadout l;
                 string label;
-                var pilot = PilotFor(i);
-                if (pilot != null)
+                var pilot = isLocalPlayer ? PilotFor(i) : rp != null ? rp.pilot : null;
+                if (rp != null)
+                {
+                    l = rp.pilot != null && rp.pilot.loadout != null ? rp.pilot.loadout.Clone() : MechLoadout.Default();
+                    label = rp.pilot != null ? rp.pilot.name : $"FRIEND {rp.id}";
+                }
+                else if (pilot != null)
                 {
                     l = pilot.loadout.Clone();
-                    label = localCount > 1 ? $"P{i + 1} {pilot.name}" : pilot.name;
+                    if (l.visualMods == null) l.visualMods = new List<string>();
+                    IronFauna.Pilots.PilotUpgrades.CollectVisualMods(pilot, l.visualMods);
+                    label = teamSize > 1 ? $"P{i + 1} {pilot.name}" : pilot.name;
                 }
                 else if (i == 0)
                 {
                     l = _loadout.Clone();
-                    label = localCount > 1 ? "P1" : "YOU";
+                    label = teamSize > 1 ? "P1" : "YOU";
                 }
                 else
                 {
@@ -529,28 +594,39 @@ namespace IronFauna.Brawl
                     l.paintScheme = (_loadout.paintScheme + i) % IronFaunaPalette.PaintSchemes.Length;
                     label = $"P{i + 1}";
                 }
+                if (i == 0 && _tournament != null)
+                {
+                    if (l.visualMods == null) l.visualMods = new List<string>();
+                    _tournament.garage.AppendOwnedModIds(l.visualMods);
+                }
 
-                Camera playerCam = i < _playerCams.Count ? _playerCams[i].GetComponent<Camera>() : null;
-                var spawned = Spawn(label, l, pos, 0f, true, i, 1, false, 1f, playerCam);
+                Camera playerCam = isLocalPlayer && i < _playerCams.Count ? _playerCams[i].GetComponent<Camera>() : null;
+                var spawned = Spawn(label, l, pos, 0f, isLocalPlayer, isLocalPlayer ? i : -1, 1, false, 1f, playerCam);
                 if (pilot != null)
                 {
                     spawned.pilot = pilot;
                     IronFauna.Pilots.PilotUpgrades.ApplyToFighter(pilot, spawned.ragdoll);   // permanent pilot upgrades first
                 }
+                if (rp != null)
+                {
+                    spawned.remote = rp;
+                    var ai = spawned.ghost.GetComponent<MechBoxerAI>();
+                    if (ai != null) ai.enabled = false;
+                }
                 if (i == 0) _tournament.garage.ApplyToFighter(spawned.ragdoll);   // mods + damage carried from earlier bouts
                 _fighters.Add(spawned);
                 _ragdollList.Add(spawned.ragdoll);
-                if (i < _playerCams.Count)
+                if (isLocalPlayer && i < _playerCams.Count)
                 {
                     _playerCams[i].player = spawned.ragdoll;
                     _playerCams[i].Snap();
                 }
             }
 
-            // Team 2: Tournament Rival (plus tag partners if localPlayers > 1)
-            for (int i = 0; i < localCount; i++)
+            // Team 2: Tournament Rival (plus tag partners if teamSize > 1)
+            for (int i = 0; i < teamSize; i++)
             {
-                float lat = localCount == 1 ? 0f : Mathf.Lerp(-2.6f, 2.6f, i / (float)(localCount - 1));
+                float lat = teamSize == 1 ? 0f : Mathf.Lerp(-3.2f, 3.2f, i / (float)(teamSize - 1));
                 Vector3 pos = new Vector3(lat, 0f, faceOffRadius);
                 pos.y = MechBoxer.TryGround(pos + Vector3.up * 25f, out float gy) ? gy : ArenaTop;
 
@@ -586,7 +662,7 @@ namespace IronFauna.Brawl
             }
 
             Retarget();
-            UpdateStageHeader();
+            if (NetHost) BroadcastSetup();
             string oppName = opp != null ? opp.callsign : "RIVAL";
             string oppStyle = opp != null ? opp.styleTitle : "CONTENDER";
             Banner($"{_tournament.CurrentRoundName} · VS {oppName}", 2.4f);
@@ -650,7 +726,19 @@ namespace IronFauna.Brawl
             if (player)
             {
                 gait.dustScale = 1f;
-                gait.Footfall += (at, strength) => BoxingFeel.Shake(0.05f * strength);
+                gait.Footfall += (at, strength) =>
+                {
+                    BoxingFeel.Shake(0.05f * strength);
+                    BoxingSfx.Footstep(l.legWeight == MechWeightClass.Heavy ? 1f : l.legWeight == MechWeightClass.Light ? 0.15f : 0.55f, strength * 0.55f);
+                };
+            }
+            else
+            {
+                gait.Footfall += (at, strength) =>
+                {
+                    if (_camera != null && Vector3.SqrMagnitude(at - _camera.transform.position) < 22f * 22f)
+                        BoxingSfx.Footstep(l.legWeight == MechWeightClass.Heavy ? 1f : 0.45f, strength * 0.22f);
+                };
             }
             f.ghost = f.ghostGo.AddComponent<MechBoxer>();
             f.ghost.followGround = true;
@@ -764,6 +852,19 @@ namespace IronFauna.Brawl
             MenuUI.Place(_netStatus.rectTransform, new Vector2(0.25f, 1f), new Vector2(0.75f, 1f), new Vector2(0f, -92f), new Vector2(0f, -60f));
             _netStatus.gameObject.SetActive(false);
 
+            var rosterPanel = MenuUI.Panel(root, "OnlineRosterPanel", IronFaunaPalette.WithAlpha(IronFaunaPalette.UiPanel, 0.80f));
+            MenuUI.Place(rosterPanel.rectTransform, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-360f, -240f), new Vector2(-24f, -24f));
+            var rosterRule = MenuUI.Panel(rosterPanel.transform, "RosterAccent", IronFaunaPalette.CyanEnergy);
+            MenuUI.Place(rosterRule.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -3f), Vector2.zero);
+            _onlineRosterText = MenuUI.Label(rosterPanel.transform, "", 16, IronFaunaPalette.UiText, TextAnchor.UpperLeft, FontStyle.Bold);
+            MenuUI.Place(_onlineRosterText.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 10f), new Vector2(-12f, -10f));
+            _onlineRosterPanel = rosterPanel.gameObject;
+            _onlineRosterPanel.SetActive(false);
+
+            _netToastText = MenuUI.Label(root, "", 24, IronFaunaPalette.CyanEnergy, TextAnchor.MiddleCenter, FontStyle.Bold);
+            MenuUI.Place(_netToastText.rectTransform, new Vector2(0.24f, 0.85f), new Vector2(0.76f, 0.92f), Vector2.zero, Vector2.zero);
+            _netToastText.gameObject.SetActive(false);
+
             _banner = MenuUI.Label(root, "", 68, IronFaunaPalette.HazardYellow, TextAnchor.MiddleCenter, FontStyle.Bold);
             MenuUI.Place(_banner.rectTransform, new Vector2(0.24f, 0.72f), new Vector2(0.76f, 0.86f), Vector2.zero, Vector2.zero);
 
@@ -787,11 +888,7 @@ namespace IronFauna.Brawl
             // 6b. Live keyboard diagram, robot damage outlines (you + target), overhead health bars
             _hudExtras = new BrawlHudExtras();
             _hudExtras.Build(root);
-
-            // 7. (floating target text removed, owner 2026-11-22; the target's HP bar is the overhead bar)
         }
-
-        private Text _targetBracket;
 
         private void TickHudExtras()
         {
@@ -807,35 +904,6 @@ namespace IronFauna.Brawl
             var others = new List<(MechRagdoll r, string name, int team, bool out_)>(_fighters.Count);
             foreach (var f in _fighters) others.Add((f.ragdoll, f.name, f.team, f.out_));
             _hudExtras.Tick(me, target, others, _camera != null ? _camera : Camera.main);
-        }
-
-        private RectTransform BarWithGhost(Transform parent, string label, float y, Color color, out RectTransform ghostRt, out Text valueLabel)
-        {
-            var back = MenuUI.Panel(parent, label, IronFaunaPalette.WithAlpha(IronFaunaPalette.DarkIron, 0.9f));
-            MenuUI.Place(back.rectTransform, new Vector2(0.03f, 1f), new Vector2(0.96f, 1f), new Vector2(0f, y - 24f), new Vector2(0f, y));
-            var ghost = MenuUI.Panel(back.transform, "GhostFill", IronFaunaPalette.HazardYellow);
-            ghostRt = MenuUI.Fill(ghost.rectTransform);
-            var fill = MenuUI.Panel(back.transform, "Fill", color);
-            var rt = MenuUI.Fill(fill.rectTransform);
-            var t = MenuUI.Label(parent, label, 16, IronFaunaPalette.UiTextDim, TextAnchor.LowerLeft, FontStyle.Bold);
-            MenuUI.Place(t.rectTransform, new Vector2(0.03f, 1f), new Vector2(0.65f, 1f), new Vector2(0f, y + 2f), new Vector2(0f, y + 24f));
-            valueLabel = MenuUI.Label(parent, "", 16, IronFaunaPalette.UiText, TextAnchor.LowerRight, FontStyle.Bold);
-            MenuUI.Place(valueLabel.rectTransform, new Vector2(0.55f, 1f), new Vector2(0.96f, 1f), new Vector2(0f, y + 2f), new Vector2(0f, y + 24f));
-            return rt;
-        }
-
-        private void UpdateStageHeader()
-        {
-            if (_stageHeader == null) return;
-            string modeStr = config.mode == BrawlGameMode.TournamentCampaign && _tournament != null
-                ? $"TOURNAMENT · {_tournament.CurrentRoundName}"
-                : config.mode == BrawlGameMode.CoopCampaign
-                ? CampaignActTitles[Mathf.Clamp(config.campaignAct, 0, CampaignActTitles.Length - 1)]
-                : config.mode == BrawlGameMode.TeamBrawl ? "4v4 SQUAD BRAWL" : "8-PLAYER FREE-FOR-ALL";
-            string netStr = config.netRole != BrawlNetRole.Offline && _net != null
-                ? $"  //  {_net.Status}"
-                : config.localPlayers > 1 ? $"  //  {config.localPlayers}P SPLIT-SCREEN CO-OP" : "";
-            _stageHeader.text = $"{modeStr}   //   STAGE: {BrawlTerrain.StageName(config.stage)}{netStr}";
         }
 
         private void UpdateMoveLabel()
@@ -859,24 +927,6 @@ namespace IronFauna.Brawl
                 ? $"<color=#FFC83A>EXECUTING: {MechBoxer.MoveName(activeGhost.ActiveMove)}</color>"
                 : $"<color=#A9D4FF>SCROLL PICK ({i + 1}/{n}) · SPACE THROW</color>";
             _moveLabel.text = $"<size=15><color=#8592A3>{prev}</color></size>\n<size=26>{curStr}</size>\n<size=15><color=#8592A3>{next}</color></size>\n<size=13>{footer}</size>";
-        }
-
-        private RectTransform Bar(Transform root, string label, Vector2 a0, Vector2 a1, float y, Color color)
-        {
-            var back = MenuUI.Panel(root, label, IronFaunaPalette.WithAlpha(IronFaunaPalette.UiPanel, 0.8f));
-            MenuUI.Place(back.rectTransform, a0, a1, new Vector2(0f, y - 30f), new Vector2(0f, y));
-            var fill = MenuUI.Panel(back.transform, "Fill", color);
-            var rt = MenuUI.Fill(fill.rectTransform);
-            var t = MenuUI.Label(root, label, 22, IronFaunaPalette.UiText, TextAnchor.LowerLeft, FontStyle.Bold);
-            MenuUI.Place(t.rectTransform, a0, a1, new Vector2(0f, y), new Vector2(0f, y + 30f));
-            return rt;
-        }
-
-        private static void SetBar(RectTransform bar, float v)
-        {
-            if (bar == null) return;
-            bar.anchorMin = Vector2.zero;
-            bar.anchorMax = new Vector2(Mathf.Clamp01(v), 1f);
         }
 
         private void Banner(string text, float seconds, bool broadcast = true)
@@ -995,6 +1045,14 @@ namespace IronFauna.Brawl
             {
                 if (attacker == me) Banner("LIMB TORN", 1.2f);
                 SpawnPopup(point, "LIMB TORN! -" + Mathf.RoundToInt(damage), IronFaunaPalette.CrimsonFront, 32);
+                BoxingSfx.LimbTearCrunch();
+                if (mine) BoxingFeel.SlowMo(0.32f, 0.30f);
+                if (attacker != null && attacker.vampOnTear && !attacker.IsKO)
+                {
+                    float heal = Mathf.Round(attacker.maxHealth * 0.20f);
+                    attacker.health = Mathf.Min(attacker.maxHealth, attacker.health + heal);
+                    SpawnPopup(attacker.HeadPosition + Vector3.up * 0.7f, $"+{Mathf.RoundToInt(heal)} SIPHON", IronFaunaPalette.CyanEnergy, 26);
+                }
             }
             else if (damage >= 8f)
             {
@@ -1027,7 +1085,7 @@ namespace IronFauna.Brawl
             switch (cue)
             {
                 case "PARRY":
-                    BoxingSfx.Clank(1f);
+                    BoxingSfx.ParryChime();
                     SpawnPopup(point, "PARRY", IronFaunaPalette.CyanEnergy, 34);
                     if (mine) { BoxingFeel.HitStop(0.18f); BoxingFeel.Shake(0.35f); BoxingFeel.FovKick = 3f; }
                     if (victim == me) { Banner("PARRY - RIPOSTE!", 0.9f); if (_announcer != null) _announcer.OnPlayerParry(); }
@@ -1054,7 +1112,7 @@ namespace IronFauna.Brawl
                     if (mine) { BoxingFeel.HitStop(0.2f); BoxingFeel.Shake(0.6f); BoxingFeel.FovKick = 5f; }
                     break;
                 case "EVADE":
-                    if (mine) SpawnPopup(point, "EVADE", IronFaunaPalette.UiAccent, 22);
+                    if (mine) { BoxingSfx.DodgeServo(); SpawnPopup(point, "EVADE", IronFaunaPalette.UiAccent, 22); }
                     break;
             }
         }
@@ -1063,8 +1121,17 @@ namespace IronFauna.Brawl
         {
             var me = _fighters.Count > 0 ? _fighters[0].ragdoll : null;
             bool finisher = what == "POWERBOMB" || what == "CHOKESLAM" || what == "PILEDRIVER" || what == "GIANT SWING";
-            if (what == "SLAM" || what == "SUPLEX" || what == "TORN" || what == "JOINT CRANK") { BoxingFeel.Shake(0.6f); BoxingFeel.HitStop(0.1f); }
-            if (finisher) { BoxingFeel.Shake(0.9f); BoxingFeel.HitStop(0.16f); BoxingFeel.FovKick = 6f; }
+            if (what == "SLAM" || what == "SUPLEX" || what == "TORN" || what == "JOINT CRANK")
+            {
+                BoxingFeel.Shake(0.6f); BoxingFeel.HitStop(0.1f);
+                MechRagdoll.EmitShockwave(who.Position, BrawlStageLook.CurrentDustColor, 1.05f);
+            }
+            if (finisher)
+            {
+                BoxingFeel.Shake(0.9f); BoxingFeel.HitStop(0.16f); BoxingFeel.FovKick = 6f;
+                MechRagdoll.EmitShockwave(who.Position, IronFaunaPalette.OrangeJointCore, 1.45f);
+                BrawlStageLook.FlashArenaLights(1.85f, 0.4f);
+            }
             if (who == me && finisher) Banner(what + "!", 1.5f);
             if (what == "BROKE FREE")
             {
@@ -1144,7 +1211,20 @@ namespace IronFauna.Brawl
 
         private void Update()
         {
+            if (_hudRoot != null)
+            {
+                bool showHud = !_inLobby && !_inLobbyGarage
+                    && (_bracketOverlay == null || !_bracketOverlay.IsVisible)
+                    && (_repairBay == null || !_repairBay.IsVisible);
+                if (_hudRoot.gameObject.activeSelf != showHud) _hudRoot.gameObject.SetActive(showHud);
+            }
+
             if (_pause == null || !_pause.Frozen) BoxingFeel.Tick(Time.unscaledDeltaTime);
+            if (_inLobbyGarage)
+            {
+                TickLobby();
+                return;
+            }
             var kb = Keyboard.current;
             if (_repairBay != null && _repairBay.IsVisible)
             {
@@ -1158,6 +1238,12 @@ namespace IronFauna.Brawl
                 || (Gamepad.current != null && Gamepad.current.startButton.wasPressedThisFrame);
             if (pausePressed && _pause != null) _pause.HandleBack();
             if (_pause != null && _pause.Frozen) return;
+
+            if (_inLobby)
+            {
+                TickLobby();
+                return;
+            }
 
             if (_bracketOverlay != null && _bracketOverlay.IsVisible)
             {
@@ -1245,6 +1331,10 @@ namespace IronFauna.Brawl
                 {
                     f.out_ = true;
                     justEliminated = f;
+                    BoxingSfx.KoDrop();
+                    BoxingFeel.SlowMo(0.45f, 0.25f);
+                    MechRagdoll.EmitShockwave(f.ragdoll.Position, IronFaunaPalette.OrangeJointCore, 1.4f);
+                    BrawlStageLook.FlashArenaLights(2.0f, 0.5f);
                     if (ringOut) PersonalBanner(f, "RING OUT", 2f);
                     int rem = 0;
                     foreach (var other in _fighters) if (!other.out_) rem++;
@@ -1279,109 +1369,6 @@ namespace IronFauna.Brawl
                 last = justEliminated;
             }
             if (justEliminated != null) Retarget();
-
-            if (_scoreboardTitle != null)
-            {
-                _scoreboardTitle.text = $"ARENA ROSTER ({aliveTotal}/{_fighters.Count} STANDING)";
-            }
-
-            if (_alive != null)
-            {
-                var sb = new System.Text.StringBuilder();
-                foreach (var f in _fighters)
-                {
-                    string shortW = f.weightTag == "HEAVY" ? "HVY" : f.weightTag == "MEDIUM" ? "MED" : f.weightTag == "LIGHT" ? "LGT" : f.weightTag.Replace("MEDIUM", "M").Replace("HEAVY", "H").Replace("LIGHT", "L");
-                    string tag = $"[{shortW}]";
-                    if (f.out_) sb.AppendLine($"<color=#8592A3>{f.name} {tag}  ·  OUT</color>");
-                    else if (f.team == 1) sb.AppendLine($"<color=#24E5FF>{f.name} {tag}  ·  {Mathf.CeilToInt(f.ragdoll.health)} HP</color>");
-                    else if (f.isBoss) sb.AppendLine($"<color=#FF7A1A>{f.name} {tag}  ·  {Mathf.CeilToInt(f.ragdoll.health)} HP</color>");
-                    else sb.AppendLine($"{f.name} {tag}  ·  {Mathf.CeilToInt(f.ragdoll.health)} HP");
-                }
-                _alive.text = sb.ToString();
-                _alive.supportRichText = true;
-            }
-
-            if (_fighters.Count > 0 && _fighters[0].ragdoll != null)
-            {
-                var me = (_fighters[0].out_ && _playerCams.Count > 0 && _playerCams[0] != null && _playerCams[0].player != null)
-                    ? _playerCams[0].player
-                    : _fighters[0].ragdoll;
-                float hpTarget = Mathf.Clamp01(me.health / Mathf.Max(1f, me.maxHealth));
-                float dt = Time.unscaledDeltaTime;
-                _hpGhostFill = hpTarget > _hpGhostFill ? hpTarget : Mathf.MoveTowards(_hpGhostFill, hpTarget, dt * 0.42f);
-                _poiseSmoothFill = Mathf.MoveTowards(_poiseSmoothFill, me.Poise01, dt * 2.8f);
-                SetBar(_hpBar, hpTarget);
-                SetBar(_hpGhostBar, _hpGhostFill);
-                SetBar(_poiseBar, _poiseSmoothFill);
-
-                if (_hpValueText != null) _hpValueText.text = $"{Mathf.CeilToInt(me.health)} / {Mathf.CeilToInt(me.maxHealth)} HP";
-                if (_poiseValueText != null) _poiseValueText.text = $"{Mathf.RoundToInt(me.Poise01 * 100f)}%";
-                if (me.ghost != null)
-                {
-                    SetBar(_staminaBar, me.ghost.Stamina01);
-                    bool tired = me.ghost.Exhausted;
-                    if (_staminaFill != null) _staminaFill.color = tired ? IronFaunaPalette.CrimsonFront : me.ghost.RiposteReady ? IronFaunaPalette.CyanEnergy : IronFaunaPalette.HazardYellow;
-                    if (_staminaValueText != null) _staminaValueText.text = tired ? "EXHAUSTED" : me.ghost.RiposteReady ? "RIPOSTE!" : me.ghost.GuardBroken ? "GUARD BROKEN" : $"{Mathf.RoundToInt(me.ghost.stamina)}";
-                }
-
-                if (me.ghost != null)
-                {
-                    var g = me.ghost;
-                    bool[] limbOk = { g.hasArmL, g.hasArmR, g.hasLegL, g.hasLegR };
-                    LimbId[] limbIds = { LimbId.ArmL, LimbId.ArmR, LimbId.LegL, LimbId.LegR };
-                    string[] limbNames = { "L-ARM", "R-ARM", "L-LEG", "R-LEG" };
-                    for (int i = 0; i < 4; i++)
-                    {
-                        float lh = me.GetLimbHealth01(limbIds[i]);
-                        bool bright = limbOk[i] && lh < 0.70f;
-                        if (_limbBadgeImgs[i] != null)
-                        {
-                            _limbBadgeImgs[i].color = !limbOk[i] ? IronFaunaPalette.CrimsonFront
-                                : lh < 0.35f ? IronFaunaPalette.OrangeJointCore
-                                : lh < 0.70f ? IronFaunaPalette.HazardYellow
-                                : IronFaunaPalette.UiSelect;
-                        }
-                        if (_limbBadgeTexts[i] != null)
-                        {
-                            _limbBadgeTexts[i].color = bright ? IronFaunaPalette.DarkIron : IronFaunaPalette.UiText;
-                            _limbBadgeTexts[i].text = limbOk[i] ? $"{limbNames[i]} {Mathf.CeilToInt(lh * 100f)}%" : $"{limbNames[i]} TORN!";
-                        }
-                    }
-
-                    if (_postureLabel != null)
-                    {
-                        var aiComp = g.GetComponent<MechBoxerAI>();
-                        bool auto = aiComp != null && aiComp.enabled;
-                        string posture = _fighters[0].out_ ? $"SPECTATING: {FighterName(me)} (PRESS F5 TO RESPAWN)"
-                                       : g.LegsLeft == 0 ? "POSTURE: LEGLESS CRAWL (NO KICKS!)"
-                                       : g.LegsLeft == 1 ? "POSTURE: 1-LEG HOP (STANDING KICK TOPPLES!)"
-                                       : g.IsSeated ? "POSTURE: JIU-JITSU FLOOR SIT / SCOOT (Z)"
-                                       : g.IsCrouching ? "POSTURE: MMA CROUCH / TAKEDOWN (X)"
-                                       : $"FRAME: {me.weightLabel}" + (g.hyperArmor ? " (HYPER-ARMOR)" : auto ? " · AUTO-SPAR (F1)" : " · STANDING");
-                        _postureLabel.text = posture;
-                    }
-                }
-
-                if (_targetBracket != null && _playerCams.Count > 0 && _playerCams[0] != null)
-                {
-                    var tgt = _playerCams[0].target;
-                    var cam = _camera != null ? _camera : Camera.main;
-                    if (tgt != null && !tgt.IsKO && cam != null)
-                    {
-                        Vector3 vp = cam.WorldToViewportPoint(tgt.Position + Vector3.up * 2.75f);
-                        if (vp.z > 0f)
-                        {
-                            _targetBracket.enabled = true;
-                            _targetBracket.rectTransform.anchorMin = _targetBracket.rectTransform.anchorMax = new Vector2(Mathf.Clamp(vp.x, 0.08f, 0.92f), Mathf.Clamp(vp.y, 0.12f, 0.88f));
-                            _targetBracket.rectTransform.anchoredPosition = Vector2.zero;
-                            float d = Vector3.Distance(me.Position, tgt.Position);
-                            _targetBracket.text = $"[ {FighterName(tgt)} · {Mathf.CeilToInt(tgt.health)} HP · {d:0.0}m ]";
-                        }
-                        else _targetBracket.enabled = false;
-                    }
-                    else _targetBracket.enabled = false;
-                }
-            }
 
             TickHudExtras();
 
@@ -1458,6 +1445,9 @@ namespace IronFauna.Brawl
                     }
                     if (config.mode == BrawlGameMode.CoopCampaign && _roundWon)
                     {
+                        int best = PlayerPrefs.GetInt("IronFauna.CoopMaxAct", 0);
+                        int nextUnlocked = Mathf.Clamp(config.campaignAct + 1, 0, CampaignActStages.Length - 1);
+                        if (nextUnlocked > best) { PlayerPrefs.SetInt("IronFauna.CoopMaxAct", nextUnlocked); PlayerPrefs.Save(); }
                         config.campaignAct = (config.campaignAct + 1) % CampaignActStages.Length;
                     }
                     StartRound();

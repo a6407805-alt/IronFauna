@@ -39,7 +39,7 @@ namespace IronFauna.Brawl
             _garage = garage;
             _onBack = onBack;
             _status = garage.IllegalCount() > 0
-                ? "BLACK-MARKET PARTS FITTED. OFFICIALS INSPECT EVERY RIG BEFORE EACH BOUT."
+                ? "PROTOTYPE BLACK-MARKET HARDWARE FITTED — VISIBLE ON YOUR CHASSIS WITH REAL COMBAT TRADE-OFFS."
                 : "LAND HITS IN THE RING TO EARN CREDITS. DAMAGE CARRIES OVER BETWEEN BOUTS.";
             Rebuild();
         }
@@ -89,8 +89,8 @@ namespace IronFauna.Brawl
             MenuUI.Place(top.rectTransform, new Vector2(0f, 1f), Vector2.one, new Vector2(0f, -5f), Vector2.zero);
 
             var stack = MenuUI.NewRect(panel.transform, "Stack");
-            MenuUI.Place(stack, Vector2.zero, Vector2.one, new Vector2(22f, 18f), new Vector2(-22f, -22f));
-            MenuUI.VStack(stack.gameObject, 10f, 0);
+            MenuUI.Place(stack, Vector2.zero, Vector2.one, new Vector2(20f, 14f), new Vector2(-20f, -18f));
+            MenuUI.VStack(stack.gameObject, 7f, 0);
 
             var h = MenuUI.Label(stack, heading, 26, accent, TextAnchor.MiddleLeft, FontStyle.Bold);
             MenuUI.Size(h, 40f);
@@ -162,8 +162,8 @@ namespace IronFauna.Brawl
         {
             if (illegal)
             {
-                var warn = MenuUI.Label(stack, "CAUGHT AT INSPECTION = CONFISCATED + FINED HALF THE PRICE", 17, IronFaunaPalette.OrangeJointCore, TextAnchor.MiddleLeft, FontStyle.Bold);
-                MenuUI.Size(warn, 26f);
+                var warn = MenuUI.Label(stack, "EXTREME UPSIDE + PERMANENT TRADE-OFFS — VISIBLE ON CHASSIS", 16, IronFaunaPalette.OrangeJointCore, TextAnchor.MiddleLeft, FontStyle.Bold);
+                MenuUI.Size(warn, 24f);
                 MenuUI.Fit(warn, 10);
             }
             foreach (var m in TournamentGarage.Catalog)
@@ -181,26 +181,26 @@ namespace IronFauna.Brawl
                 : IronFaunaPalette.DarkIron;
 
             var row = MenuUI.Panel(stack, "Mod_" + m.id, IronFaunaPalette.WithAlpha(rowCol, 0.92f));
-            MenuUI.Size(row, m.illegal ? 96f : 86f);
+            MenuUI.Size(row, 68f);
 
-            var name = MenuUI.Label(row.transform, m.name, 22, owned ? IronFaunaPalette.CyanEnergy : IronFaunaPalette.UiText, TextAnchor.MiddleLeft, FontStyle.Bold);
-            MenuUI.Place(name.rectTransform, new Vector2(0f, 0.52f), new Vector2(0.62f, 1f), new Vector2(14f, 0f), Vector2.zero);
-            MenuUI.Fit(name, 12);
+            var name = MenuUI.Label(row.transform, m.name, 20, owned ? IronFaunaPalette.CyanEnergy : IronFaunaPalette.UiText, TextAnchor.MiddleLeft, FontStyle.Bold);
+            MenuUI.Place(name.rectTransform, new Vector2(0f, 0.52f), new Vector2(0.64f, 1f), new Vector2(12f, 0f), Vector2.zero);
+            MenuUI.Fit(name, 11);
 
-            string info = m.illegal ? $"{m.desc}\n{Mathf.RoundToInt(m.detectChance * 100f)}% CHANCE TO BE CAUGHT PER BOUT" : m.desc;
-            var desc = MenuUI.Label(row.transform, info, 17, m.illegal ? IronFaunaPalette.OrangeJointCore : IronFaunaPalette.UiTextDim, TextAnchor.UpperLeft, FontStyle.Bold);
-            MenuUI.Place(desc.rectTransform, Vector2.zero, new Vector2(0.62f, 0.52f), new Vector2(14f, 4f), Vector2.zero);
+            var desc = MenuUI.Label(row.transform, m.desc, 15, m.illegal ? IronFaunaPalette.OrangeJointCore : IronFaunaPalette.UiTextDim, TextAnchor.UpperLeft, FontStyle.Bold);
+            MenuUI.Place(desc.rectTransform, Vector2.zero, new Vector2(0.64f, 0.52f), new Vector2(12f, 4f), Vector2.zero);
+            MenuUI.Fit(desc, 9);
 
-            string label = owned ? "INSTALLED" : $"BUY  {m.cost} CR";
+            string label = owned ? "FITTED" : $"BUY {m.cost} CR";
             Color normal = owned ? IronFaunaPalette.UiSelect : m.illegal ? IronFaunaPalette.CrimsonFront : IronFaunaPalette.UiButton;
-            var btn = MenuUI.CreateButton(row.transform, label, 20, normal, IronFaunaPalette.OrangeJointCore, IronFaunaPalette.UiText, () =>
+            var btn = MenuUI.CreateButton(row.transform, label, 18, normal, IronFaunaPalette.OrangeJointCore, IronFaunaPalette.UiText, () =>
             {
                 _status = _garage.Buy(m)
-                    ? (m.illegal ? $"{m.name} SMUGGLED IN. KEEP IT QUIET." : $"{m.name} INSTALLED.")
+                    ? (m.illegal ? $"{m.name} BOLTED ONTO CHASSIS." : $"{m.name} INSTALLED.")
                     : $"NOT ENOUGH CREDITS FOR {m.name}.";
                 Rebuild();
             });
-            MenuUI.Place((RectTransform)btn.transform, new Vector2(0.64f, 0.16f), new Vector2(1f, 0.84f), Vector2.zero, new Vector2(-10f, 0f));
+            MenuUI.Place((RectTransform)btn.transform, new Vector2(0.66f, 0.14f), new Vector2(1f, 0.86f), Vector2.zero, new Vector2(-8f, 0f));
             btn.interactable = !owned && _garage.credits >= m.cost;
         }
     }

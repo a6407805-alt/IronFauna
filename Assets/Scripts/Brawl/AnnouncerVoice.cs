@@ -84,10 +84,16 @@ namespace IronFauna.Brawl
             // the PowerShell speech worker only starts if a line has no recorded clip
         }
 
+        public static bool AnySpeaking { get; private set; }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetSpeaking() => AnySpeaking = false;
+
         private bool Busy => _src.isPlaying || _clean.isPlaying;
 
         private void OnDestroy()
         {
+            AnySpeaking = false;
             if (_worker == null) return;
             try
             {
@@ -281,6 +287,7 @@ while (($line = [Console]::In.ReadLine()) -ne $null) {
 
         private void Update()
         {
+            AnySpeaking = (_src != null && _src.isPlaying) || (_clean != null && _clean.isPlaying);
             while (_rendered.TryDequeue(out string line))
             {
                 int i = line.IndexOf('|');

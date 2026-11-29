@@ -9,7 +9,7 @@ namespace IronFauna.Boxing
     public static class BoxingSfx
     {
         private const int Rate = 44100;
-        private static AudioClip _impact, _clank, _whoosh, _bell, _timber;
+        private static AudioClip _impact, _clank, _whoosh, _bell, _timber, _footstep, _parry, _tear, _dodge, _ko;
         private static readonly AudioClip[] _voiceClips = new AudioClip[4];
         private static AudioSource _src;
         private static System.Random _rng = new System.Random(7);
@@ -20,7 +20,7 @@ namespace IronFauna.Boxing
             if (_src == null) _src = host.AddComponent<AudioSource>();
             _src.playOnAwake = false;
             _src.spatialBlend = 0f;
-            _src.ignoreListenerPause = true;
+            _src.ignoreListenerPause = false;
             if (Object.FindAnyObjectByType<AudioListener>() == null) host.AddComponent<AudioListener>();
         }
 
@@ -52,6 +52,36 @@ namespace IronFauna.Boxing
         {
             if (_timber == null) _timber = Make("IF_Timber", 0.9f, TimberSample);
             Play(_timber, 0.8f, 0.95f);
+        }
+
+        public static void Footstep(float weight01, float strength = 1f)
+        {
+            if (_footstep == null) _footstep = Make("IF_Footstep", 0.22f, FootstepSample);
+            Play(_footstep, Mathf.Clamp01(strength) * Mathf.Lerp(0.18f, 0.42f, weight01), Mathf.Lerp(1.22f, 0.72f, weight01));
+        }
+
+        public static void ParryChime()
+        {
+            if (_parry == null) _parry = Make("IF_ParryChime", 0.65f, ParrySample);
+            Play(_parry, 0.85f, 1.0f);
+        }
+
+        public static void LimbTearCrunch()
+        {
+            if (_tear == null) _tear = Make("IF_LimbTear", 0.55f, TearSample);
+            Play(_tear, 0.9f, 0.95f);
+        }
+
+        public static void DodgeServo()
+        {
+            if (_dodge == null) _dodge = Make("IF_DodgeServo", 0.24f, DodgeSample);
+            Play(_dodge, 0.42f, 1.05f);
+        }
+
+        public static void KoDrop()
+        {
+            if (_ko == null) _ko = Make("IF_KoDrop", 1.0f, KoSample);
+            Play(_ko, 0.92f, 1.0f);
         }
 
         public static void AnnouncerVoice(int style, float hype = 1f)
@@ -167,6 +197,46 @@ namespace IronFauna.Boxing
                           + 0.35f * Mathf.Sin(2f * Mathf.PI * f2 * t);
             float crowd = noise * Mathf.Sin(Mathf.PI * Mathf.Clamp01(t / 0.95f)) * 0.22f;
             return glottal * syl * 0.75f + crowd;
+        }
+
+        private static float FootstepSample(float t, float noise)
+        {
+            float thud = Mathf.Sin(2f * Mathf.PI * Mathf.Lerp(95f, 36f, Mathf.Clamp01(t / 0.10f)) * t) * Mathf.Exp(-t * 18f);
+            float grit = noise * Mathf.Exp(-t * 42f) * 0.35f;
+            float servo = Mathf.Sin(2f * Mathf.PI * Mathf.Lerp(320f, 180f, t * 4f) * t) * Mathf.Exp(-t * 28f) * 0.16f;
+            return thud + grit + servo;
+        }
+
+        private static float ParrySample(float t, float noise)
+        {
+            float shimmer = Mathf.Sin(2f * Mathf.PI * 1240f * t) * 0.55f
+                          + Mathf.Sin(2f * Mathf.PI * 1860f * t) * 0.40f
+                          + Mathf.Sin(2f * Mathf.PI * 2970f * t) * 0.30f;
+            float snap = noise * Mathf.Exp(-t * 85f) * 0.5f;
+            return shimmer * Mathf.Exp(-t * 5.8f) + snap;
+        }
+
+        private static float TearSample(float t, float noise)
+        {
+            float wrench = (Mathf.Sin(2f * Mathf.PI * 180f * t) + 0.6f * Mathf.Sin(2f * Mathf.PI * 310f * t)) * Mathf.Exp(-t * 9f);
+            float screech = noise * Mathf.Exp(-t * 7f) * (0.6f + 0.4f * Mathf.Sin(t * 70f));
+            return wrench * 0.75f + screech * 0.9f;
+        }
+
+        private static float DodgeSample(float t, float noise)
+        {
+            float env = Mathf.Sin(Mathf.PI * Mathf.Clamp01(t / 0.24f));
+            float hiss = noise * env * 0.75f;
+            float chirp = Mathf.Sin(2f * Mathf.PI * Mathf.Lerp(540f, 220f, t / 0.24f) * t) * Mathf.Exp(-t * 22f) * 0.35f;
+            return hiss + chirp;
+        }
+
+        private static float KoSample(float t, float noise)
+        {
+            float sub = Mathf.Sin(2f * Mathf.PI * Mathf.Lerp(110f, 26f, Mathf.Clamp01(t / 0.65f)) * t) * Mathf.Exp(-t * 2.8f);
+            float powerDown = Mathf.Sin(2f * Mathf.PI * Mathf.Lerp(420f, 55f, t) * t) * Mathf.Exp(-t * 3.4f) * 0.35f;
+            float crunch = noise * Mathf.Exp(-t * 16f) * 0.45f;
+            return sub * 1.1f + powerDown + crunch;
         }
     }
 }

@@ -91,6 +91,57 @@ namespace IronFauna.Menu
             ApplyCamera();
         }
 
+        /// <summary>Restores hangar turntable, lighting, fog and camera after returning from a brawl/lobby.</summary>
+        public void RestoreForGarage()
+        {
+            foreach (string n in new[] { "Turntable", "TurntableHazardRing", "BlueprintFloor" })
+            {
+                var t = transform.Find(n);
+                if (t != null) t.gameObject.SetActive(true);
+            }
+            if (StageCamera == null) StageCamera = Camera.main;
+            if (StageCamera != null)
+            {
+                foreach (var mb in StageCamera.GetComponents<MonoBehaviour>())
+                {
+                    if (mb != null && mb.GetType().Name == "MechBrawlCamera") mb.enabled = false;
+                }
+                StageCamera.rect = new Rect(0f, 0f, 1f, 1f);
+                StageCamera.clearFlags = CameraClearFlags.SolidColor;
+                StageCamera.backgroundColor = IronFaunaMaterials.Realistic ? IronFaunaPalette.StudioBackdrop : IronFaunaPalette.ShadowSlate;
+                StageCamera.fieldOfView = IronFaunaMaterials.Realistic ? 30f : 34f;
+                StageCamera.nearClipPlane = 0.1f;
+                StageCamera.farClipPlane = 200f;
+            }
+            RenderSettings.skybox = null;
+            foreach (var l in GetComponentsInChildren<Light>(true)) l.enabled = true;
+            if (IronFaunaMaterials.Realistic)
+            {
+                RenderSettings.ambientMode = AmbientMode.Trilight;
+                RenderSettings.ambientSkyColor = IronFaunaPalette.Lerp(IronFaunaPalette.StudioAmbientLow, IronFaunaPalette.StudioFill, 0.55f);
+                RenderSettings.ambientEquatorColor = IronFaunaPalette.Lerp(IronFaunaPalette.StudioAmbientLow, IronFaunaPalette.StudioFill, 0.25f);
+                RenderSettings.ambientGroundColor = IronFaunaPalette.StudioAmbientLow;
+                RenderSettings.fog = true;
+                RenderSettings.fogMode = FogMode.Linear;
+                RenderSettings.fogColor = IronFaunaPalette.StudioBackdrop;
+                RenderSettings.fogStartDistance = 14f;
+                RenderSettings.fogEndDistance = 40f;
+            }
+            else
+            {
+                RenderSettings.ambientMode = AmbientMode.Trilight;
+                RenderSettings.ambientSkyColor = IronFaunaPalette.AmbientSkyCool;
+                RenderSettings.ambientEquatorColor = IronFaunaPalette.AmbientEquatorMid;
+                RenderSettings.ambientGroundColor = IronFaunaPalette.AmbientGroundDark;
+                RenderSettings.fog = true;
+                RenderSettings.fogMode = FogMode.Linear;
+                RenderSettings.fogColor = IronFaunaPalette.ShadowSlate;
+                RenderSettings.fogStartDistance = 16f;
+                RenderSettings.fogEndDistance = 42f;
+            }
+            SnapCamera();
+        }
+
         private void Update()
         {
             float dt = Time.unscaledDeltaTime;
@@ -271,19 +322,19 @@ namespace IronFauna.Menu
             Quaternion keyRot = Quaternion.Euler(50f, yaw + 35f, 0f);
             Quaternion rimRot = Quaternion.Euler(34f, yaw + 220f, 0f);
             key.color = IronFaunaPalette.StudioKey;
-            key.intensity = 1.3f;
+            key.intensity = 1.45f;
             key.shadows = LightShadows.Soft;
             key.transform.rotation = keyRot;
 
             Light rim = NewDirectional("RimLight");
             rim.color = IronFaunaPalette.StudioRim;
-            rim.intensity = 1.3f;
+            rim.intensity = 1.45f;
             rim.shadows = LightShadows.None;
             rim.transform.rotation = rimRot;
 
             Light fill = NewDirectional("FillLight");
             fill.color = IronFaunaPalette.StudioFill;
-            fill.intensity = 0.5f;
+            fill.intensity = 0.62f;
             fill.shadows = LightShadows.None;
             fill.transform.rotation = Quaternion.Euler(14f, yaw - 50f, 0f);
 

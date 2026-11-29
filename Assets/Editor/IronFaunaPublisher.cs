@@ -93,6 +93,37 @@ namespace IronFauna.EditorTools
         [MenuItem("IronFauna/Capture Launcher Art (Play mode) %#&k", true)]
         private static bool CaptureArtValid() => Application.isPlaying;
 
+        /// <summary>Batchmode entry point used by CLI automation to produce Builds/Windows and Builds/IronFauna-Windows.zip.</summary>
+        public static void BuildWindowsFromCli()
+        {
+            const string cliVersion = "0.4.3";
+            if (Directory.Exists(BuildDir)) Directory.Delete(BuildDir, true);
+            Directory.CreateDirectory(BuildDir);
+            string prevVersion = PlayerSettings.bundleVersion;
+            PlayerSettings.bundleVersion = cliVersion;
+            var scenes = new List<string>();
+            foreach (var s in EditorBuildSettings.scenes) if (s.enabled) scenes.Add(s.path);
+            var options = new BuildPlayerOptions
+            {
+                scenes = scenes.ToArray(),
+                locationPathName = Path.Combine(BuildDir, ExeName),
+                target = BuildTarget.StandaloneWindows64,
+                options = BuildOptions.None,
+            };
+            BuildReport report = BuildPipeline.BuildPlayer(options);
+            if (report.summary.result != BuildResult.Succeeded)
+            {
+                PlayerSettings.bundleVersion = prevVersion;
+                throw new Exception("BuildWindowsFromCli failed: " + report.summary.result);
+            }
+            foreach (string d in Directory.GetDirectories(BuildDir, "*DoNotShip")) Directory.Delete(d, true);
+            string zipPath = Path.Combine("Builds", ZipName);
+            if (File.Exists(zipPath)) File.Delete(zipPath);
+            ZipFile.CreateFromDirectory(BuildDir, zipPath, System.IO.Compression.CompressionLevel.Optimal, false);
+            AssetDatabase.SaveAssets();
+            Debug.Log($"[IronFauna] BuildWindowsFromCli succeeded ({cliVersion}): {zipPath} ({new FileInfo(zipPath).Length} bytes)");
+        }
+
         private void OnEnable()
         {
             _token = EditorPrefs.GetString(TokenKey, "");

@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Net;
+using System.Net.Sockets;
 using Unity.Collections;
 using Unity.Networking.Transport;
 using Unity.Networking.Transport.Relay;
@@ -31,26 +33,44 @@ namespace IronFauna.Brawl
     public class MechBrawlNet : MonoBehaviour
     {
         public const int MaxRemotePlayers = 7;
+        public const ushort DirectPort = 7777;
         private const uint Magic = 0x49464239; // "IFB9"
 
-        public const byte PHello = 1;      // client -> host (reliable): pilot JSON
-        public const byte PWelcome = 2;    // host -> client (reliable): your client id
-        public const byte PIntent = 3;     // client -> host (unreliable): controller input
-        public const byte PSetup = 4;      // host -> clients (reliable): arena seed + roster for a new round
-        public const byte PSnapshot = 5;   // host -> clients (unreliable): every robot's pose and status
-        public const byte PBanner = 6;     // host -> clients (reliable): centre-screen callout
-        public const byte PHit = 7;        // host -> clients (unreliable): hit sparks / sounds
-        public const byte PResult = 8;     // host -> one client (reliable): round pay for their pilot
+        public const byte PHello = 1;       // client -> host (reliable): pilot JSON
+        public const byte PWelcome = 2;     // host -> client (reliable): your client id
+        public const byte PIntent = 3;      // client -> host (unreliable): controller input
+        public const byte PSetup = 4;       // host -> clients (reliable): arena seed + roster for a new round
+        public const byte PSnapshot = 5;    // host -> clients (unreliable): every robot's pose and status
+        public const byte PBanner = 6;      // host -> clients (reliable): centre-screen callout
+        public const byte PHit = 7;         // host -> clients (unreliable): hit sparks / sounds
+        public const byte PResult = 8;      // host -> one client (reliable): round pay for their pilot
+        public const byte PLobbyState = 9;  // host -> clients (reliable): waiting lobby roster, mode & notifications
+        public const byte PLobbyReady = 10; // client -> host (reliable): ready toggle
+        public const byte PReturnLobby = 11;// host -> clients (reliable): return from match to waiting lobby
+        public const byte PUpdatePilot = 12;// client -> host (reliable): updated pilot/loadout from lobby garage
 
         public BrawlNetRole role = BrawlNetRole.Offline;
         public string JoinCode { get; private set; } = "";
         public string Status { get; private set; } = "";
+        public bool IsDirectFallback { get; private set; }
+        public string DirectHint { get; private set; } = "";
         /// <summary>Host: room open and code ready. Client: connected and welcomed.</summary>
         public bool Ready { get; private set; }
         public bool Failed { get; private set; }
         public int MyClientId { get; private set; } = -1;
         /// <summary>Client: the robot this PC controls (its input is sent to the host).</summary>
         public MechBoxer LocalGhost;
+        /// <summary>Client: smoothed round-trip ping to host in milliseconds.</summary>
+        public int ClientPingMs { get; private set; }
+
+        public static ushort NowMs16() => (ushort)(Mathf.RoundToInt(Time.unscaledTime * 1000f) & 0xFFFF);
+
+        public void UpdateClientPing(int rawRttMs)
+        {
+            rawRttMs = Mathf.Clamp(rawRttMs, 0, 999);
+            _clientPingSmoothed = _clientPingSmoothed <= 0f ? rawRttMs : Mathf.Lerp(_clientPingSmoothed, rawRttMs, 0.25f);
+            ClientPingMs = Mathf.RoundToInt(_clientPingSmoothed);
+        }
 
         public class RemotePlayer
         {
@@ -58,6 +78,10 @@ namespace IronFauna.Brawl
             public NetworkConnection conn;
             public PilotProfile pilot;
             public float lastSeen;
+            public bool isReady;
+            public uint lastIntentSeq;
+            public ushort lastClientSendMs;
+            public int pingMs;
             // latest input from this friend
             public Vector2 move;
             public bool guard, sprint, grab, crouch, sit;
@@ -71,7 +95,10 @@ namespace IronFauna.Brawl
 
         public readonly List<RemotePlayer> Players = new List<RemotePlayer>();
 
+        public event Action RoomReady;
         public event Action<RemotePlayer> PlayerJoined;
+        public event Action<RemotePlayer> PlayerReadyChanged;
+        public event Action<RemotePlayer> PlayerUpdated;
         public event Action<RemotePlayer> PlayerLeft;
         /// <summary>Client: a host packet arrived (type, body).</summary>
         public event Action<byte, byte[]> HostPacket;
@@ -83,6 +110,9 @@ namespace IronFauna.Brawl
         private readonly List<NetworkConnection> _pending = new List<NetworkConnection>();
         private int _nextId = 1;
         private float _intentAccum;
+        private uint _txIntentSeq;
+        private int _lastSentPunchSerial = -1, _lastSentSlipSerial = -1;
+        private float _clientPingSmoothed;
         private bool _destroyed;
 
         // ------------------------------------------------------------------ start / stop
@@ -93,6 +123,20 @@ namespace IronFauna.Brawl
             if (role == BrawlNetRole.Offline) return;
             Failed = false;
             Ready = false;
+            IsDirectFallback = false;
+            DirectHint = "";
+
+            if (role == BrawlNetRole.Client)
+            {
+                string raw = (joinCode ?? "").Trim();
+                if (raw.Length == 0) { Fail(new Exception("no join code entered")); return; }
+                if (raw.Contains(".") || raw.Contains(":") || string.Equals(raw, "localhost", StringComparison.OrdinalIgnoreCase))
+                {
+                    StartDirectClient(raw);
+                    return;
+                }
+            }
+
             try
             {
                 Status = "SIGNING IN TO UNITY SERVICES...";
@@ -119,11 +163,11 @@ namespace IronFauna.Brawl
                     Ready = true;
                     Status = $"JOIN CODE  {JoinCode}";
                     Debug.Log($"[IronFauna Net] Hosting online room. Join code: {JoinCode}");
+                    RoomReady?.Invoke();
                 }
                 else
                 {
                     string code = (joinCode ?? "").Trim().ToUpperInvariant();
-                    if (code.Length == 0) throw new Exception("no join code entered");
                     Status = $"JOINING {code}...";
                     JoinAllocation j = await RelayService.Instance.JoinAllocationAsync(code);
                     if (_destroyed) return;
@@ -138,8 +182,94 @@ namespace IronFauna.Brawl
             }
             catch (Exception ex)
             {
+                if (role == BrawlNetRole.Host) StartDirectHostFallback(ex);
+                else Fail(ex);
+            }
+        }
+
+        private void StartDirectHostFallback(Exception relayEx)
+        {
+            Debug.LogWarning($"[IronFauna Net] Unity Relay unavailable ({relayEx?.Message}); falling back to Direct UDP on port {DirectPort}.");
+            StopDriverOnly();
+            try
+            {
+                CreateDirectDriver();
+                if (_driver.Bind(NetworkEndpoint.AnyIpv4.WithPort(DirectPort)) != 0)
+                    throw new Exception($"could not bind UDP port {DirectPort}");
+                if (_driver.Listen() != 0)
+                    throw new Exception($"could not listen on UDP port {DirectPort}");
+
+                string lanIp = GetLocalIPv4();
+                IsDirectFallback = true;
+                JoinCode = $"{lanIp}:{DirectPort}";
+                Ready = true;
+                Status = $"DIRECT IP  {JoinCode}";
+                DirectHint = "UNITY RELAY NOT LINKED — FRIENDS CAN JOIN WITH THIS IP (LAN / RADMIN / TAILSCALE / PORT 7777), OR LINK UNITY SERVICES > RELAY FOR 6-LETTER CODES.";
+                Debug.Log($"[IronFauna Net] Direct UDP host listening on {JoinCode}");
+                RoomReady?.Invoke();
+            }
+            catch (Exception directEx)
+            {
+                Fail(directEx);
+            }
+        }
+
+        private void StartDirectClient(string raw)
+        {
+            try
+            {
+                string hostPart = raw;
+                ushort port = DirectPort;
+                int colon = raw.LastIndexOf(':');
+                if (colon > 0 && colon < raw.Length - 1 && ushort.TryParse(raw.Substring(colon + 1), out ushort parsedPort))
+                {
+                    hostPart = raw.Substring(0, colon);
+                    port = parsedPort;
+                }
+                if (string.Equals(hostPart, "localhost", StringComparison.OrdinalIgnoreCase)) hostPart = "127.0.0.1";
+                if (!NetworkEndpoint.TryParse(hostPart, port, out NetworkEndpoint ep, NetworkFamily.Ipv4))
+                {
+                    var ips = Dns.GetHostAddresses(hostPart);
+                    IPAddress v4 = null;
+                    foreach (var ip in ips) if (ip.AddressFamily == AddressFamily.InterNetwork) { v4 = ip; break; }
+                    if (v4 == null || !NetworkEndpoint.TryParse(v4.ToString(), port, out ep, NetworkFamily.Ipv4))
+                        throw new Exception($"invalid host address '{raw}'");
+                }
+
+                CreateDirectDriver();
+                if (_driver.Bind(NetworkEndpoint.AnyIpv4) != 0) throw new Exception("could not bind local UDP socket");
+                _toHost = _driver.Connect(ep);
+                IsDirectFallback = true;
+                JoinCode = $"{hostPart}:{port}";
+                Status = $"CONNECTING TO {JoinCode}...";
+            }
+            catch (Exception ex)
+            {
                 Fail(ex);
             }
+        }
+
+        private static string GetLocalIPv4()
+        {
+            try
+            {
+                using (var sock = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, 0))
+                {
+                    sock.Connect("8.8.8.8", 65530);
+                    if (sock.LocalEndPoint is IPEndPoint ep) return ep.Address.ToString();
+                }
+            }
+            catch { }
+            try
+            {
+                foreach (var ip in Dns.GetHostEntry(Dns.GetHostName()).AddressList)
+                {
+                    if (ip.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(ip))
+                        return ip.ToString();
+                }
+            }
+            catch { }
+            return "127.0.0.1";
         }
 
         private void Fail(Exception ex)
@@ -175,6 +305,26 @@ namespace IronFauna.Brawl
             _unreliable = _driver.CreatePipeline(typeof(FragmentationPipelineStage));
         }
 
+        private void CreateDirectDriver()
+        {
+            var settings = new NetworkSettings();
+            settings.WithFragmentationStageParameters(payloadCapacity: 32 * 1024);
+            settings.WithReliableStageParameters(windowSize: 64);
+            _driver = NetworkDriver.Create(settings);
+            _reliable = _driver.CreatePipeline(typeof(FragmentationPipelineStage), typeof(ReliableSequencedPipelineStage));
+            _unreliable = _driver.CreatePipeline(typeof(FragmentationPipelineStage));
+        }
+
+        private void StopDriverOnly()
+        {
+            if (_driver.IsCreated)
+            {
+                try { _driver.Dispose(); } catch { }
+            }
+            _driver = default;
+            _toHost = default;
+        }
+
         public void StopNetwork()
         {
             if (_driver.IsCreated)
@@ -193,6 +343,12 @@ namespace IronFauna.Brawl
             Players.Clear();
             _pending.Clear();
             Ready = false;
+            _intentAccum = 0f;
+            _txIntentSeq = 0;
+            _lastSentPunchSerial = -1;
+            _lastSentSlipSerial = -1;
+            ClientPingMs = 0;
+            _clientPingSmoothed = 0f;
         }
 
         private void OnDestroy()
@@ -240,7 +396,9 @@ namespace IronFauna.Brawl
                 }
 
                 _intentAccum += Time.unscaledDeltaTime;
-                if (Ready && LocalGhost != null && _intentAccum >= 1f / 60f)
+                bool actionPressed = Ready && LocalGhost != null &&
+                    (LocalGhost.netPunchSerial != _lastSentPunchSerial || LocalGhost.netSlipSerial != _lastSentSlipSerial);
+                if (Ready && LocalGhost != null && (actionPressed || _intentAccum >= 1f / 60f))
                 {
                     _intentAccum = 0f;
                     SendIntent(LocalGhost);
@@ -281,10 +439,37 @@ namespace IronFauna.Brawl
                     Debug.Log($"[IronFauna Net] {pilot.name} joined (id {p.id})");
                     PlayerJoined?.Invoke(p);
                 }
+                else if (type == PLobbyReady)
+                {
+                    var p = FindPlayer(conn);
+                    if (p == null) return;
+                    p.isReady = br.ReadBoolean();
+                    PlayerReadyChanged?.Invoke(p);
+                }
+                else if (type == PUpdatePilot)
+                {
+                    var p = FindPlayer(conn);
+                    if (p == null) return;
+                    PilotProfile updated = null;
+                    try { updated = JsonUtility.FromJson<PilotProfile>(br.ReadString()); } catch { }
+                    if (updated != null)
+                    {
+                        if (updated.loadout == null) updated.loadout = IronFauna.Clamshell.MechLoadout.Default();
+                        updated.name = string.IsNullOrWhiteSpace(updated.name) ? "FRIEND" : updated.name.Trim().ToUpperInvariant();
+                        if (updated.name.Length > 16) updated.name = updated.name.Substring(0, 16);
+                        p.pilot = updated;
+                    }
+                    PlayerUpdated?.Invoke(p);
+                }
                 else if (type == PIntent)
                 {
                     var p = FindPlayer(conn);
                     if (p == null) return;
+                    uint seq = br.ReadUInt32();
+                    ushort clientMs = br.ReadUInt16();
+                    if (seq <= p.lastIntentSeq) return; // drop out-of-order stale UDP input
+                    p.lastIntentSeq = seq;
+                    p.lastClientSendMs = clientMs;
                     p.lastSeen = Time.unscaledTime;
                     p.move = new Vector2(br.ReadSingle(), br.ReadSingle());
                     byte f = br.ReadByte();
@@ -351,6 +536,20 @@ namespace IronFauna.Brawl
             ghost.intent = i;
         }
 
+        public void SendReady(bool ready)
+        {
+            if (role != BrawlNetRole.Client || !Ready) return;
+            SendToHost(PLobbyReady, w => w.Write(ready), true);
+        }
+
+        public void SendPilotUpdate()
+        {
+            if (role != BrawlNetRole.Client || !Ready) return;
+            var pilot = PilotStore.ForSlot(0);
+            string json = pilot != null ? JsonUtility.ToJson(pilot) : JsonUtility.ToJson(new PilotProfile { name = "FRIEND" });
+            SendToHost(PUpdatePilot, w => w.Write(json), true);
+        }
+
         // ------------------------------------------------------------------ client side
         private void SendHello()
         {
@@ -361,9 +560,16 @@ namespace IronFauna.Brawl
 
         private void SendIntent(MechBoxer g)
         {
+            _txIntentSeq++;
+            _lastSentPunchSerial = g.netPunchSerial;
+            _lastSentSlipSerial = g.netSlipSerial;
+            uint seq = _txIntentSeq;
+            ushort clientMs = NowMs16();
             var i = g.intent;
             SendToHost(PIntent, w =>
             {
+                w.Write(seq);
+                w.Write(clientMs);
                 w.Write(i.move.x);
                 w.Write(i.move.y);
                 byte f = 0;

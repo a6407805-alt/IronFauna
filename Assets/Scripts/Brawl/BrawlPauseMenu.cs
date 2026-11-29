@@ -16,11 +16,15 @@ namespace IronFauna.Brawl
     {
         public bool freezeTime = true;
         public bool allowRestart = true;
+        public bool allowReturnToLobby;
+        public bool lockCursorOnClose = true;
         public Action onRestart;
+        public Action onReturnToLobby;
         public Action onQuitToMenu;
 
         private GameObject _root;
         private Button _restartBtn;
+        private Button _lobbyBtn;
         private Text _hint;
         private GameSettingsPanel _settings;
         private float _savedTimeScale = 1f;
@@ -56,6 +60,7 @@ namespace IronFauna.Brawl
             Btn("RESUME", IronFaunaPalette.UiSelect, IronFaunaPalette.UiAccent, Close);
             Btn("SETTINGS", IronFaunaPalette.UiButton, IronFaunaPalette.UiSelect, OpenSettings);
             _restartBtn = Btn("RESTART ROUND", IronFaunaPalette.UiButton, IronFaunaPalette.UiSelect, () => { Close(); onRestart?.Invoke(); });
+            _lobbyBtn = Btn("RETURN TO LOBBY", IronFaunaPalette.UiButton, IronFaunaPalette.UiSelect, () => { Close(); onReturnToLobby?.Invoke(); });
             Btn("QUIT TO MAIN MENU", IronFaunaPalette.UiButton, IronFaunaPalette.UiSelect, () => { Close(); onQuitToMenu?.Invoke(); });
             Btn("QUIT GAME", IronFaunaPalette.MaroonRear, IronFaunaPalette.CrimsonFront, QuitGame);
 
@@ -79,6 +84,7 @@ namespace IronFauna.Brawl
         {
             if (IsOpen) return;
             _restartBtn.gameObject.SetActive(allowRestart);
+            if (_lobbyBtn != null) _lobbyBtn.gameObject.SetActive(allowReturnToLobby);
             _hint.text = freezeTime ? "ESC  RESUME" : "ONLINE: THE FIGHT KEEPS GOING  //  ESC  RESUME";
             _root.SetActive(true);
             MechBoxerPlayerInput.InputBlocked = true;
@@ -103,8 +109,16 @@ namespace IronFauna.Brawl
                 Time.timeScale = 1f;
                 AudioListener.pause = false;
             }
-            Cursor.lockState = CursorLockMode.Locked;
-            Cursor.visible = false;
+            if (lockCursorOnClose)
+            {
+                Cursor.lockState = CursorLockMode.Locked;
+                Cursor.visible = false;
+            }
+            else
+            {
+                Cursor.lockState = CursorLockMode.None;
+                Cursor.visible = true;
+            }
         }
 
         private void OpenSettings()

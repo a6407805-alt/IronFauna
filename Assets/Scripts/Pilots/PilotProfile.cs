@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using UnityEngine;
 using IronFauna.Brawl;
 using IronFauna.Clamshell;
@@ -21,7 +22,9 @@ namespace IronFauna.Pilots
         public int xp;
         public int matches, wins, knockouts;
         public int[] upgrades = new int[PilotUpgrades.TrackCount];   // level 0..5 per track
-        public List<string> chips = new List<string>();                // installed black-market chips (ids)
+        public List<string> chips = new List<string>();                // owned black-market chips (ids)
+        public List<string> disabledChips = new List<string>();        // owned chips currently toggled off
+        public List<string> unlockedComponents = new List<string>();   // "s:<set>" for full set, or "<slot>:<set>" for single part
 
         public int Level => PilotUpgrades.LevelForXp(xp);
 
@@ -30,6 +33,8 @@ namespace IronFauna.Pilots
             EnsureSize();
             return Mathf.Clamp(upgrades[track], 0, PilotUpgrades.MaxTier);
         }
+
+        public bool IsChipActive(string id) => chips != null && chips.Contains(id) && (disabledChips == null || !disabledChips.Contains(id));
 
         public void EnsureSize()
         {
@@ -40,8 +45,25 @@ namespace IronFauna.Pilots
                 upgrades = n;
             }
             if (chips == null) chips = new List<string>();
+            if (disabledChips == null) disabledChips = new List<string>();
+            if (unlockedComponents == null) unlockedComponents = new List<string>();
             if (loadout == null) loadout = MechLoadout.Default();
             loadout.legPose = LegPosePreset.Pose1_HumanLeg;
+
+            // Ensure starter shell sets (0..3) and whatever this pilot currently wears are unlocked.
+            for (int s = 0; s < 4; s++)
+            {
+                string key = "s:" + s;
+                if (!unlockedComponents.Contains(key)) unlockedComponents.Add(key);
+            }
+            for (int slot = 0; slot < MechLoadout.SlotCount; slot++)
+            {
+                int set = (int)loadout.Get((ClamshellSlot)slot);
+                if (!PilotUpgrades.IsComponentUnlocked(this, (ClamshellSlot)slot, (ClamshellSetArchetype)set))
+                {
+                    unlockedComponents.Add($"{slot}:{set}");
+                }
+            }
         }
     }
 
@@ -95,8 +117,16 @@ namespace IronFauna.Pilots
         public static void Save()
         {
             if (_roster == null) return;
-            PlayerPrefs.SetString(Key, JsonUtility.ToJson(_roster));
+            string json = JsonUtility.ToJson(_roster);
+            PlayerPrefs.SetString(Key, json);
             PlayerPrefs.Save();
+            try
+            {
+                string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "IronFauna");
+                Directory.CreateDirectory(dir);
+                File.WriteAllText(Path.Combine(dir, "pilots-live.json"), json);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
         }
 
         public static PilotProfile Get(int index) => Count == 0 ? null : Roster.pilots[Mathf.Clamp(index, 0, Count - 1)];
@@ -155,18 +185,21 @@ namespace IronFauna.Pilots
         }
     }
 
-    /// <summary>One black-market chip: a big permanent boost that can burn out after a match (and is caught by
-    /// tournament inspections like the Repair Bay's illegal mods).</summary>
+    /// <summary>
+    /// One black-market chip: extreme combat upside paired with a permanent mechanical trade-off and steep SCRAP cost.
+    /// Never lost to RNG. Visible as hardware on the mech frame.
+    /// </summary>
     public sealed class PilotChip
     {
         public string id, name, desc;
         public int cost;
         public int minLevel;
-        public float burnoutChance;   // chance per match that the chip fries and is lost
         public float hull = 1f, damage = 1f, speed = 1f, regen = 1f, limbTear = 1f, poise = 1f, strikeSpeed = 1f;
+        public float limbToughness = 1f, knockback = 1f;
+        public bool hyperArmor, disableParry, vampOnTear;
     }
 
-    /// <summary>Upgrade tracks, chips, XP curve, rewards and applying it all to a fighter.</summary>
+    /// <summary>Upgrade tracks, chips, Shell Shop unlocks, XP curve, rewards and applying it all to a fighter.</summary>
     public static class PilotUpgrades
     {
         public const int TrackCount = 5;
@@ -178,17 +211,95 @@ namespace IronFauna.Pilots
 
         public static readonly PilotChip[] Chips =
         {
-            new PilotChip { id = "overclock", name = "OVERCLOCK CHIP", desc = "+15% DAMAGE, +6% STRIKE SPEED", cost = 1500, minLevel = 3, burnoutChance = 0.08f, damage = 1.15f, strikeSpeed = 1.06f },
-            new PilotChip { id = "nitro", name = "NITRO CELLS", desc = "+12% SPEED, +25% STAMINA REGEN", cost = 1400, minLevel = 3, burnoutChance = 0.08f, speed = 1.12f, regen = 1.25f },
-            new PilotChip { id = "spikes", name = "SPIKED KNUCKLES", desc = "+35% LIMB TEARING", cost = 1800, minLevel = 5, burnoutChance = 0.10f, limbTear = 1.35f },
-            new PilotChip { id = "plating", name = "BOOTLEG PLATING", desc = "+18% HULL, +15% POISE", cost = 2200, minLevel = 6, burnoutChance = 0.07f, hull = 1.18f, poise = 1.15f },
-            new PilotChip { id = "berserk", name = "BERSERKER CORE", desc = "+25% DAMAGE, -10% HULL", cost = 2600, minLevel = 8, burnoutChance = 0.12f, damage = 1.25f, hull = 0.9f },
+            new PilotChip { id = "overclock", name = "OVERCLOCK CORE",         desc = "+30% DAMAGE, +14% STRIKE SPD  //  -22% MAX HULL",      cost = 2400, minLevel = 2, damage = 1.30f, strikeSpeed = 1.14f, hull = 0.78f },
+            new PilotChip { id = "nitro",     name = "NITRO INJECTORS",        desc = "+25% SPEED, +45% STAMINA REGEN  //  -25% LIMB ARMOR",   cost = 2600, minLevel = 2, speed = 1.25f, regen = 1.45f, limbToughness = 0.75f },
+            new PilotChip { id = "lead",      name = "DEPLETED-URANIUM FISTS", desc = "+45% KNOCKBACK, +18% DAMAGE  //  -18% MOVE SPEED",    cost = 2800, minLevel = 3, knockback = 1.45f, damage = 1.18f, speed = 0.82f },
+            new PilotChip { id = "spikes",    name = "HYDRAULIC REBAR SPIKES", desc = "+70% LIMB TEARING  //  -25% STAMINA REGEN",             cost = 2900, minLevel = 3, limbTear = 1.70f, regen = 0.75f },
+            new PilotChip { id = "anchors",   name = "GRAVITY ANCHOR BOOTS",   desc = "+70% POISE  //  -24% MOVE SPEED",                      cost = 3100, minLevel = 4, poise = 1.70f, speed = 0.76f },
+            new PilotChip { id = "plating",   name = "WELDED JUGGERNAUT SLAB", desc = "+40% HULL, +35% POISE  //  -18% SPD, -12% STRIKE SPD", cost = 3300, minLevel = 4, hull = 1.40f, poise = 1.35f, speed = 0.82f, strikeSpeed = 0.88f },
+            new PilotChip { id = "vamp",      name = "SCRAP-VAMP SIPHON",      desc = "+20% DMG, +25% TEAR, HEALS ON RIP  //  -20% MAX HULL",  cost = 3600, minLevel = 5, damage = 1.20f, limbTear = 1.25f, vampOnTear = true, hull = 0.80f },
+            new PilotChip { id = "berserk",   name = "BERSERKER NEURAL CHIP",  desc = "+40% DMG & HYPER-ARMOR  //  -25% POISE, NO GUARD/PARRY", cost = 4200, minLevel = 6, damage = 1.40f, hyperArmor = true, poise = 0.75f, disableParry = true },
         };
 
         public static PilotChip Chip(string id)
         {
             foreach (var c in Chips) if (c.id == id) return c;
             return null;
+        }
+
+        // ---------------------------------------------------------------- Shell Shop
+        public static bool IsComponentUnlocked(PilotProfile p, ClamshellSlot slot, ClamshellSetArchetype set)
+        {
+            if (p == null) return (int)set < 4;
+            if (p.unlockedComponents == null) return (int)set < 4;
+            int s = (int)set;
+            if (p.unlockedComponents.Contains("s:" + s)) return true;
+            return p.unlockedComponents.Contains($"{(int)slot}:{s}");
+        }
+
+        public static bool IsSetFullyUnlocked(PilotProfile p, ClamshellSetArchetype set)
+        {
+            if (p == null) return (int)set < 4;
+            if (p.unlockedComponents != null && p.unlockedComponents.Contains("s:" + (int)set)) return true;
+            for (int i = 0; i < MechLoadout.SlotCount; i++)
+            {
+                if (!IsComponentUnlocked(p, (ClamshellSlot)i, set)) return false;
+            }
+            return true;
+        }
+
+        public static int ComponentCost(ClamshellSlot slot, ClamshellSetArchetype set)
+        {
+            var stats = ClamshellCatalog.Stats(set);
+            return Mathf.Max(40, stats.cost * MechLoadout.SlotMultiplicity(slot));
+        }
+
+        public static int SetBundleCost(PilotProfile p, ClamshellSetArchetype set)
+        {
+            int sum = 0;
+            for (int i = 0; i < MechLoadout.SlotCount; i++)
+            {
+                var slot = (ClamshellSlot)i;
+                if (!IsComponentUnlocked(p, slot, set)) sum += ComponentCost(slot, set);
+            }
+            return sum <= 0 ? 0 : Mathf.RoundToInt(sum * 0.85f);
+        }
+
+        public static bool BuyComponent(PilotProfile p, ClamshellSlot slot, ClamshellSetArchetype set)
+        {
+            if (p == null) return false;
+            p.EnsureSize();
+            if (IsComponentUnlocked(p, slot, set)) return true;
+            int cost = ComponentCost(slot, set);
+            if (p.scrap < cost) return false;
+            p.scrap -= cost;
+            p.unlockedComponents.Add($"{(int)slot}:{(int)set}");
+            PilotStore.Save();
+            return true;
+        }
+
+        public static bool BuySet(PilotProfile p, ClamshellSetArchetype set)
+        {
+            if (p == null) return false;
+            p.EnsureSize();
+            int cost = SetBundleCost(p, set);
+            if (cost <= 0) return true;
+            if (p.scrap < cost) return false;
+            p.scrap -= cost;
+            string key = "s:" + (int)set;
+            if (!p.unlockedComponents.Contains(key)) p.unlockedComponents.Add(key);
+            PilotStore.Save();
+            return true;
+        }
+
+        public static bool ToggleChip(PilotProfile p, string id)
+        {
+            if (p == null || p.chips == null || !p.chips.Contains(id)) return false;
+            p.EnsureSize();
+            if (p.disabledChips.Contains(id)) p.disabledChips.Remove(id);
+            else p.disabledChips.Add(id);
+            PilotStore.Save();
+            return true;
         }
 
         // ---------------------------------------------------------------- XP & levels
@@ -235,6 +346,24 @@ namespace IronFauna.Pilots
             return true;
         }
 
+        public static void CollectVisualMods(PilotProfile p, List<string> dst)
+        {
+            if (p == null || dst == null) return;
+            p.EnsureSize();
+            for (int t = 0; t < TrackCount; t++)
+            {
+                if (p.UpgradeLevel(t) > 0)
+                {
+                    string key = "track" + t;
+                    if (!dst.Contains(key)) dst.Add(key);
+                }
+            }
+            foreach (var id in p.chips)
+            {
+                if (p.IsChipActive(id) && !dst.Contains(id)) dst.Add(id);
+            }
+        }
+
         // ---------------------------------------------------------------- in the ring
         /// <summary>Applies a pilot's upgrade tracks and chips to a freshly spawned fighter
         /// (call right after <see cref="MechRagdoll.ApplyLoadoutStats"/>).</summary>
@@ -248,17 +377,24 @@ namespace IronFauna.Pilots
             float regen = 1f + 0.08f * p.UpgradeLevel(3);
             float stamMax = 1f + 0.05f * p.UpgradeLevel(3);
             float limb = 1f + 0.08f * p.UpgradeLevel(4);
-            float tear = 1f, poise = 1f, strike = 1f;
+            float tear = 1f, poise = 1f, strike = 1f, knockback = 1f;
+            bool hyper = false, noParry = false, vamp = false;
             foreach (var id in p.chips)
             {
+                if (!p.IsChipActive(id)) continue;
                 var c = Chip(id);
                 if (c == null) continue;
-                hull *= c.hull; dmg *= c.damage; speed *= c.speed; regen *= c.regen; tear *= c.limbTear; poise *= c.poise; strike *= c.strikeSpeed;
+                hull *= c.hull; dmg *= c.damage; speed *= c.speed; regen *= c.regen;
+                tear *= c.limbTear; poise *= c.poise; strike *= c.strikeSpeed;
+                limb *= c.limbToughness; knockback *= c.knockback;
+                hyper |= c.hyperArmor; noParry |= c.disableParry; vamp |= c.vampOnTear;
             }
-            r.maxHealth = Mathf.Round(r.maxHealth * hull);
+            r.maxHealth = Mathf.Max(40f, Mathf.Round(r.maxHealth * hull));
             r.health = r.maxHealth;
             r.poiseMax *= poise;
             r.limbTearScale *= tear;
+            r.knockbackScale *= knockback;
+            if (vamp) r.vampOnTear = true;
             r.ScaleLimbHealth(limb);
             if (r.ghost != null)
             {
@@ -269,12 +405,14 @@ namespace IronFauna.Pilots
                 r.ghost.staminaRegen *= regen;
                 r.ghost.staminaMax *= stamMax;
                 r.ghost.stamina = r.ghost.staminaMax;
+                if (hyper) r.ghost.hyperArmor = true;
+                if (noParry) r.ghost.disableBlockAndParry = true;
             }
         }
 
         /// <summary>
-        /// End-of-match pay-out for one pilot: SCRAP and XP for damage dealt, knockouts and a win; then each
-        /// black-market chip may burn out. Returns a short summary line ("+340 SCRAP  LEVEL 4!  NITRO CELLS BURNED OUT").
+        /// End-of-match pay-out for one pilot: SCRAP and XP for damage dealt, knockouts and a win.
+        /// Chips never burn out on RNG — their trade-offs are baked into their combat stats.
         /// </summary>
         public static string AwardMatch(PilotProfile p, float damageDealt, int kos, bool won)
         {
@@ -289,15 +427,6 @@ namespace IronFauna.Pilots
             p.knockouts += kos;
             string line = $"{p.name}: +{pay} SCRAP";
             if (p.Level > before) line += $"  //  LEVEL {p.Level}!";
-            for (int i = p.chips.Count - 1; i >= 0; i--)
-            {
-                var c = Chip(p.chips[i]);
-                if (c != null && UnityEngine.Random.value < c.burnoutChance)
-                {
-                    p.chips.RemoveAt(i);
-                    line += $"  //  {c.name} BURNED OUT";
-                }
-            }
             PilotStore.Save();
             return line;
         }

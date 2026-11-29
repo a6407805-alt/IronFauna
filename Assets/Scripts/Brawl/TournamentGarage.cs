@@ -6,7 +6,7 @@ namespace IronFauna.Brawl
     /// <summary>The six repairable parts of the player's tournament rig.</summary>
     public enum RigPart { Hull, Head, ArmL, ArmR, LegL, LegR }
 
-    /// <summary>One purchasable upgrade. Illegal mods are stronger but can be caught at the pre-bout inspection.</summary>
+    /// <summary>One purchasable upgrade. Illegal mods offer extreme power at high prices with real combat trade-offs (no RNG caught system).</summary>
     public sealed class TournamentMod
     {
         public string id;
@@ -14,8 +14,6 @@ namespace IronFauna.Brawl
         public string desc;
         public int cost;
         public bool illegal;
-        /// <summary>Chance (0..1) per bout that the officials find this mod.</summary>
-        public float detectChance;
 
         public float hullMult = 1f;
         public float poiseMult = 1f;
@@ -26,11 +24,14 @@ namespace IronFauna.Brawl
         public float staminaRegenMult = 1f;
         public float knockbackMult = 1f;
         public float limbTearMult = 1f;
+        public bool hyperArmor;
+        public bool disableParry;
+        public bool vampOnTear;
     }
 
     /// <summary>
     /// Tournament-only economy and wear: credits earned by landing hits, per-part condition that carries from bout to
-    /// bout (torn-off limbs stay missing until replaced), repairs, legal mods and black-market mods.
+    /// bout (torn-off limbs stay missing until replaced), repairs, legal mods and high-cost black-market trade-off mods.
     /// Lives on <see cref="TournamentState.garage"/> and is reset with every new bracket.
     /// </summary>
     public sealed class TournamentGarage
@@ -46,17 +47,23 @@ namespace IronFauna.Brawl
         public static readonly TournamentMod[] Catalog =
         {
             // ---- legal workshop parts
-            new TournamentMod { id = "frame",   name = "REINFORCED FRAME",  desc = "+15% HULL",                           cost = 350, hullMult = 1.15f },
-            new TournamentMod { id = "servo",   name = "SERVO TUNE",        desc = "+10% WALK & SPRINT SPEED",            cost = 300, moveSpeedMult = 1.10f },
-            new TournamentMod { id = "knuckle", name = "HARDENED KNUCKLES", desc = "+10% STRIKE DAMAGE",                  cost = 400, damageMult = 1.10f },
-            new TournamentMod { id = "joints",  name = "JOINT LOCKS",       desc = "+30% LIMB TOUGHNESS",                 cost = 300, limbMult = 1.30f },
-            new TournamentMod { id = "coolant", name = "COOLANT LOOP",      desc = "+20% STAMINA REGEN",                  cost = 250, staminaRegenMult = 1.20f },
-            // ---- black market (caught = confiscated + fined)
-            new TournamentMod { id = "overclock", name = "OVERCLOCKED CORE",    desc = "+25% DAMAGE, +10% STRIKE SPEED",  cost = 600, illegal = true, detectChance = 0.20f, damageMult = 1.25f, strikeSpeedMult = 1.10f },
-            new TournamentMod { id = "lead",      name = "LEAD-WEIGHTED FISTS", desc = "+40% KNOCKBACK, +10% DAMAGE",     cost = 500, illegal = true, detectChance = 0.15f, knockbackMult = 1.40f, damageMult = 1.10f },
-            new TournamentMod { id = "nitro",     name = "NITRO INJECTORS",     desc = "+25% SPEED, +40% STAMINA REGEN",  cost = 550, illegal = true, detectChance = 0.15f, moveSpeedMult = 1.25f, staminaRegenMult = 1.40f },
-            new TournamentMod { id = "spikes",    name = "HIDDEN SHOCK SPIKES", desc = "+60% LIMB TEARING",               cost = 700, illegal = true, detectChance = 0.25f, limbTearMult = 1.60f },
-            new TournamentMod { id = "plating",   name = "UNSANCTIONED PLATING", desc = "+35% HULL, +20% POISE",          cost = 650, illegal = true, detectChance = 0.20f, hullMult = 1.35f, poiseMult = 1.20f },
+            new TournamentMod { id = "frame",     name = "REINFORCED FRAME",   desc = "+15% HULL",                                   cost = 350, hullMult = 1.15f },
+            new TournamentMod { id = "servo",     name = "SERVO TUNE",         desc = "+10% WALK & SPRINT SPEED",                    cost = 300, moveSpeedMult = 1.10f },
+            new TournamentMod { id = "knuckle",   name = "HARDENED KNUCKLES",  desc = "+10% STRIKE DAMAGE",                          cost = 400, damageMult = 1.10f },
+            new TournamentMod { id = "joints",    name = "JOINT LOCKS",        desc = "+30% LIMB TOUGHNESS",                         cost = 300, limbMult = 1.30f },
+            new TournamentMod { id = "coolant",   name = "COOLANT LOOP",       desc = "+20% STAMINA REGEN",                          cost = 250, staminaRegenMult = 1.20f },
+            new TournamentMod { id = "gyro",      name = "GYRO STABILIZER",    desc = "+22% POISE",                                  cost = 350, poiseMult = 1.22f },
+            new TournamentMod { id = "actuator",  name = "PNEUMATIC STROKE",   desc = "+8% STRIKE SPEED, +12% KNOCKBACK",            cost = 420, strikeSpeedMult = 1.08f, knockbackMult = 1.12f },
+            new TournamentMod { id = "breaker",   name = "WRENCH CLAWS",       desc = "+25% LIMB TEAR, +8% LIMB ARMOR",              cost = 400, limbTearMult = 1.25f, limbMult = 1.08f },
+            // ---- black market (steep cost + real mechanical downsides, visible on chassis)
+            new TournamentMod { id = "overclock", name = "OVERCLOCK CORE",         desc = "+32% DAMAGE, +15% STRIKE SPD  //  -22% MAX HULL",      cost = 1100, illegal = true, damageMult = 1.32f, strikeSpeedMult = 1.15f, hullMult = 0.78f },
+            new TournamentMod { id = "lead",      name = "DEPLETED-URANIUM FISTS", desc = "+50% KNOCKBACK, +18% DAMAGE  //  -18% MOVE SPEED",    cost = 1050, illegal = true, knockbackMult = 1.50f, damageMult = 1.18f, moveSpeedMult = 0.82f },
+            new TournamentMod { id = "nitro",     name = "NITRO INJECTORS",        desc = "+28% SPEED, +45% STAMINA REGEN  //  -25% LIMB ARMOR",   cost = 1150, illegal = true, moveSpeedMult = 1.28f, staminaRegenMult = 1.45f, limbMult = 0.75f },
+            new TournamentMod { id = "spikes",    name = "HYDRAULIC REBAR SPIKES", desc = "+75% LIMB TEARING  //  -25% STAMINA REGEN",             cost = 1250, illegal = true, limbTearMult = 1.75f, staminaRegenMult = 0.75f },
+            new TournamentMod { id = "anchors",   name = "GRAVITY ANCHOR BOOTS",   desc = "+70% POISE & ANTI-SHOVE  //  -24% MOVE SPEED",         cost = 1200, illegal = true, poiseMult = 1.70f, moveSpeedMult = 0.76f },
+            new TournamentMod { id = "plating",   name = "WELDED JUGGERNAUT SLAB", desc = "+45% HULL, +35% POISE  //  -20% SPD, -14% STRIKE SPD", cost = 1350, illegal = true, hullMult = 1.45f, poiseMult = 1.35f, moveSpeedMult = 0.80f, strikeSpeedMult = 0.86f },
+            new TournamentMod { id = "vamp",      name = "SCRAP-VAMP SIPHON",      desc = "+20% DMG, +25% TEAR, HEALS ON RIP  //  -20% MAX HULL",  cost = 1400, illegal = true, damageMult = 1.20f, limbTearMult = 1.25f, vampOnTear = true, hullMult = 0.80f },
+            new TournamentMod { id = "berserk",   name = "BERSERKER NEURAL CHIP",  desc = "+40% DMG & HYPER-ARMOR  //  -28% POISE, NO GUARD/PARRY", cost = 1600, illegal = true, damageMult = 1.40f, hyperArmor = true, poiseMult = 0.72f, disableParry = true },
         };
 
         public int credits;
@@ -169,31 +176,14 @@ namespace IronFauna.Brawl
             return n;
         }
 
-        /// <summary>
-        /// Pre-bout inspection: each black-market mod is rolled against its detection chance. Caught mods are confiscated
-        /// and fined half their price. Returns a feed line, or null when nothing was found.
-        /// </summary>
-        public string RunInspection()
+        public void AppendOwnedModIds(List<string> dst)
         {
-            var caught = new List<TournamentMod>();
-            foreach (var m in OwnedMods())
-            {
-                if (m.illegal && Random.value < m.detectChance) caught.Add(m);
-            }
-            if (caught.Count == 0) return null;
-
-            int fine = 0;
-            var names = new List<string>();
-            foreach (var m in caught)
-            {
-                _owned.Remove(m.id);
-                fine += m.cost / 2;
-                names.Add(m.name);
-            }
-            int paid = Mathf.Min(fine, credits);
-            credits -= paid;
-            return $"INSPECTION BUST! CONFISCATED: {string.Join(", ", names)}  //  FINED {paid} CR";
+            if (dst == null) return;
+            foreach (var m in OwnedMods()) if (!dst.Contains(m.id)) dst.Add(m.id);
         }
+
+        /// <summary>RNG inspection busts were replaced by direct negative combat trade-offs and high prices.</summary>
+        public string RunInspection() => null;
 
         // ---------------------------------------------------------------- applying to / reading from a fighter
         /// <summary>Applies owned mods, then the carried wear, to a freshly spawned player rig.
@@ -202,18 +192,21 @@ namespace IronFauna.Brawl
         {
             if (r == null) return;
             float hull = 1f, poise = 1f, limb = 1f, dmg = 1f, strike = 1f, move = 1f, regen = 1f, kb = 1f, tear = 1f;
+            bool hyper = false, noParry = false, vamp = false;
             foreach (var m in OwnedMods())
             {
                 hull *= m.hullMult; poise *= m.poiseMult; limb *= m.limbMult; dmg *= m.damageMult;
                 strike *= m.strikeSpeedMult; move *= m.moveSpeedMult; regen *= m.staminaRegenMult;
                 kb *= m.knockbackMult; tear *= m.limbTearMult;
+                hyper |= m.hyperArmor; noParry |= m.disableParry; vamp |= m.vampOnTear;
             }
 
-            r.maxHealth = Mathf.Round(r.maxHealth * hull);
+            r.maxHealth = Mathf.Max(40f, Mathf.Round(r.maxHealth * hull));
             r.health = r.maxHealth;
             r.poiseMax = Mathf.Round(r.poiseMax * poise);
             r.knockbackScale *= kb;
             r.limbTearScale *= tear;
+            if (vamp) r.vampOnTear = true;
             r.ScaleLimbHealth(limb);
             if (r.ghost != null)
             {
@@ -222,6 +215,8 @@ namespace IronFauna.Brawl
                 r.ghost.maxSpeed *= move;
                 r.ghost.sprintSpeed *= move;
                 r.ghost.staminaRegen *= regen;
+                if (hyper) r.ghost.hyperArmor = true;
+                if (noParry) r.ghost.disableBlockAndParry = true;
             }
 
             // carried wear

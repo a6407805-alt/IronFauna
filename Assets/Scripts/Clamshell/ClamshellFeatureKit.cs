@@ -6,7 +6,7 @@ namespace IronFauna.Clamshell
     /// <summary>Spawns a mesh part (MeshFilter + MeshRenderer) with a cached palette material.</summary>
     public static class ClamshellParts
     {
-        public static GameObject Spawn(Transform parent, string name, Mesh mesh, Vector3 localPos, Quaternion localRot, Color color, bool emissive = false)
+        public static GameObject Spawn(Transform parent, string name, Mesh mesh, Vector3 localPos, Quaternion localRot, Color color, bool emissive = false, bool runtimeMaterial = false)
         {
             var go = new GameObject(name);
             if (!Application.isPlaying) go.hideFlags = HideFlags.DontSaveInEditor;
@@ -15,7 +15,7 @@ namespace IronFauna.Clamshell
             go.transform.localRotation = localRot;
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var rend = go.AddComponent<MeshRenderer>();
-            rend.sharedMaterial = IronFaunaMaterials.Get(color, emissive);
+            rend.sharedMaterial = IronFaunaMaterials.Get(color, emissive, runtimeMaterial);
             return go;
         }
 
@@ -55,6 +55,7 @@ namespace IronFauna.Clamshell
             public float bandHi;
             /// <summary>Shell paint colour for details that are "part of the plate" (ERA bricks, pods).</summary>
             public Color shellColor;
+            public bool runtimeMaterial;
         }
 
         public static void Build(Transform half, ClamshellSetArchetype set, bool isFront, Frame f)
@@ -72,6 +73,12 @@ namespace IronFauna.Clamshell
                 case ClamshellSetArchetype.Set08_Goliath: if (isFront) k.GoliathFront(); else k.GoliathBack(); break;
                 case ClamshellSetArchetype.Set09_Mantis: if (isFront) k.MantisFront(); else k.MantisBack(); break;
                 case ClamshellSetArchetype.Set10_Aegis: if (isFront) k.AegisFront(); else k.AegisBack(); break;
+                case ClamshellSetArchetype.Set11_Valkyrie: if (isFront) k.ValkyrieFront(); else k.ValkyrieBack(); break;
+                case ClamshellSetArchetype.Set12_Anvil: if (isFront) k.AnvilFront(); else k.AnvilBack(); break;
+                case ClamshellSetArchetype.Set13_Ronin: if (isFront) k.RoninFront(); else k.RoninBack(); break;
+                case ClamshellSetArchetype.Set14_Hazard: if (isFront) k.HazardFront(); else k.HazardBack(); break;
+                case ClamshellSetArchetype.Set15_Wraith: if (isFront) k.WraithFront(); else k.WraithBack(); break;
+                case ClamshellSetArchetype.Set16_Titan: if (isFront) k.TitanFront(); else k.TitanBack(); break;
             }
         }
 
@@ -109,7 +116,7 @@ namespace IronFauna.Clamshell
             private void Box(string n, float x, float y, float sx, float sy, float sz, float baseHeight, Color c, bool emissive = false)
             {
                 var mesh = ClamshellMeshFactory.BeveledBox(new Vector3(sx, sy, sz), Mathf.Min(sx, Mathf.Min(sy, sz)) * 0.18f);
-                ClamshellParts.Spawn(_p, n, mesh, P(x, y, baseHeight + sz * 0.5f), Quaternion.identity, c, emissive);
+                ClamshellParts.Spawn(_p, n, mesh, P(x, y, baseHeight + sz * 0.5f), Quaternion.identity, c, emissive, _f.runtimeMaterial && !emissive && c == _f.shellColor);
             }
 
             private void Bolt(float x, float y, float baseHeight)
@@ -205,7 +212,7 @@ namespace IronFauna.Clamshell
             public void AfterburnFront()
             {
                 var scoop = ClamshellMeshFactory.Wedge(_W * 0.7f, _h, _sp * 0.8f, 0.15f);
-                ClamshellParts.Spawn(_p, "RamAirScoop", scoop, P(0f, _yc, 0f), Out, _f.shellColor);
+                ClamshellParts.Spawn(_p, "RamAirScoop", scoop, P(0f, _yc, 0f), Out, _f.shellColor, false, _f.runtimeMaterial);
                 Box("IntakeMouth", 0f, _yc + _sp * 0.4f, _W * 0.56f, _sp * 0.05f, _h * 0.7f, _h * 0.1f, IronFaunaPalette.DarkIron);
             }
 
@@ -289,7 +296,7 @@ namespace IronFauna.Clamshell
             public void MantisFront()
             {
                 var facet = ClamshellMeshFactory.FacetPrism(_W * 0.82f, _h, _sp);
-                ClamshellParts.Spawn(_p, "StealthPrism", facet, P(0f, _yc, 0f), Out, _f.shellColor);
+                ClamshellParts.Spawn(_p, "StealthPrism", facet, P(0f, _yc, 0f), Out, _f.shellColor, false, _f.runtimeMaterial);
             }
 
             public void MantisBack()
@@ -319,6 +326,106 @@ namespace IronFauna.Clamshell
                 float r = Mathf.Min(_sp * 0.08f, _h * 0.2f);
                 var coil = ClamshellMeshFactory.Prism(r, _W * 0.75f, 10);
                 ClamshellParts.Spawn(_p, "InverterCoil", coil, P(0f, _yc, _h * 0.6f + r), AlongX, IronFaunaPalette.CyanEnergy, true);
+            }
+
+            // ---------------------------------------------------------- 11 Valkyrie
+            public void ValkyrieFront()
+            {
+                var vane = ClamshellMeshFactory.Wedge(_W * 0.22f, _h * 0.9f, _sp * 0.86f, 0.2f);
+                ClamshellParts.Spawn(_p, "AeroVane_L", vane, P(-_W * 0.28f, _yc, 0f), Out, _f.shellColor, false, _f.runtimeMaterial);
+                ClamshellParts.Spawn(_p, "AeroVane_R", vane, P(_W * 0.28f, _yc, 0f), Out, _f.shellColor, false, _f.runtimeMaterial);
+                Box("ValkyrieSpine", 0f, _yc, _W * 0.14f, _sp * 0.92f, _h * 0.55f, 0f, IronFaunaPalette.OffWhitePanel);
+            }
+
+            public void ValkyrieBack()
+            {
+                var fin = ClamshellMeshFactory.Ridge(_W * 0.12f, _h * 0.9f, _sp * 0.78f, 1f, 0.15f);
+                ClamshellParts.Spawn(_p, "WingFin_L", fin, P(-_W * 0.26f, _yc, 0f), Out, IronFaunaPalette.OffWhitePanel);
+                ClamshellParts.Spawn(_p, "WingFin_R", fin, P(_W * 0.26f, _yc, 0f), Out, IronFaunaPalette.OffWhitePanel);
+                Box("ThrusterVent", 0f, _yc - _sp * 0.12f, _W * 0.34f, _sp * 0.45f, _h * 0.4f, 0f, IronFaunaPalette.CyanEnergy, true);
+            }
+
+            // ---------------------------------------------------------- 12 Anvil
+            public void AnvilFront()
+            {
+                Box("SiegeBunker", 0f, _yc, _W * 0.88f, _sp * 0.82f, _h * 0.9f, 0f, _f.shellColor);
+                Box("SiegeRim", 0f, _yc + _sp * 0.32f, _W * 0.82f, _sp * 0.14f, _h * 0.16f, _h * 0.85f, IronFaunaPalette.GunmetalFrame);
+                Bolt(-_W * 0.34f, _yc - _sp * 0.25f, _h * 0.85f);
+                Bolt(_W * 0.34f, _yc - _sp * 0.25f, _h * 0.85f);
+            }
+
+            public void AnvilBack()
+            {
+                Box("AnchorPlate", 0f, _yc, _W * 0.76f, _sp * 0.84f, _h * 0.7f, 0f, IronFaunaPalette.DarkIron);
+                float r = Mathf.Min(_W * 0.12f, _h * 0.35f);
+                var shackle = ClamshellMeshFactory.Prism(r, _W * 0.6f, 6);
+                ClamshellParts.Spawn(_p, "TowShackle", shackle, P(0f, _yc - _sp * 0.2f, _h * 0.7f + r * 0.6f), AlongX, IronFaunaPalette.HazardYellow);
+            }
+
+            // ---------------------------------------------------------- 13 Ronin
+            public void RoninFront()
+            {
+                for (int i = -1; i <= 1; i++)
+                {
+                    float y = _yc + i * _sp * 0.26f;
+                    Box("LamellarPlate", 0f, y, _W * 0.84f, _sp * 0.24f, _h * 0.65f, 0f, i == 0 ? IronFaunaPalette.OffWhitePanel : _f.shellColor);
+                }
+            }
+
+            public void RoninBack()
+            {
+                Box("ScabbardSpine", 0f, _yc, _W * 0.22f, _sp * 0.94f, _h * 0.6f, 0f, IronFaunaPalette.DarkIron);
+                Box("GoldCrest", 0f, _yc + _sp * 0.22f, _W * 0.52f, _sp * 0.12f, _h * 0.32f, _h * 0.3f, IronFaunaPalette.HazardYellow);
+            }
+
+            // ---------------------------------------------------------- 14 Hazard
+            public void HazardFront()
+            {
+                Box("CageTop", 0f, _yc + _sp * 0.32f, _W * 0.88f, _sp * 0.14f, _h * 0.7f, 0f, IronFaunaPalette.HazardYellow);
+                Box("CageBot", 0f, _yc - _sp * 0.32f, _W * 0.88f, _sp * 0.14f, _h * 0.7f, 0f, IronFaunaPalette.HazardYellow);
+                Box("CageBar_L", -_W * 0.36f, _yc, _W * 0.12f, _sp * 0.78f, _h * 0.7f, 0f, IronFaunaPalette.DarkIron);
+                Box("CageBar_R", _W * 0.36f, _yc, _W * 0.12f, _sp * 0.78f, _h * 0.7f, 0f, IronFaunaPalette.DarkIron);
+            }
+
+            public void HazardBack()
+            {
+                Box("WorkLampBox", 0f, _yc, _W * 0.68f, _sp * 0.56f, _h * 0.55f, 0f, IronFaunaPalette.GunmetalFrame);
+                Box("BeaconLens", 0f, _yc + _sp * 0.12f, _W * 0.44f, _sp * 0.14f, _h * 0.24f, _h * 0.55f, IronFaunaPalette.OrangeJointCore, true);
+            }
+
+            // ---------------------------------------------------------- 15 Wraith
+            public void WraithFront()
+            {
+                var cowl = ClamshellMeshFactory.FacetPrism(_W * 0.72f, _h * 0.8f, _sp * 0.9f);
+                ClamshellParts.Spawn(_p, "StealthCowl", cowl, P(0f, _yc, 0f), Out, IronFaunaPalette.DarkIron);
+                Box("OpticSlit", 0f, _yc + _sp * 0.15f, _W * 0.36f, _sp * 0.08f, _h * 0.18f, _h * 0.68f, IronFaunaPalette.CyanEnergy, true);
+            }
+
+            public void WraithBack()
+            {
+                float r = Mathf.Min(_W * 0.08f, _h * 0.35f);
+                var pipe = ClamshellMeshFactory.Prism(r, _sp * 0.85f, 8);
+                ClamshellParts.Spawn(_p, "SilentPipe_L", pipe, P(-_W * 0.22f, _yc, r), Quaternion.identity, IronFaunaPalette.GunmetalFrame);
+                ClamshellParts.Spawn(_p, "SilentPipe_R", pipe, P(_W * 0.22f, _yc, r), Quaternion.identity, IronFaunaPalette.GunmetalFrame);
+            }
+
+            // ---------------------------------------------------------- 16 Titan
+            public void TitanFront()
+            {
+                Box("TitanBulwark", 0f, _yc, _W * 0.90f, _sp * 0.86f, _h * 0.85f, 0f, _f.shellColor);
+                Box("CoreSlit", 0f, _yc, _W * 0.24f, _sp * 0.52f, _h * 0.2f, _h * 0.82f, IronFaunaPalette.OrangeJointCore, true);
+            }
+
+            public void TitanBack()
+            {
+                for (int i = -1; i <= 1; i += 2)
+                {
+                    float r = Mathf.Min(_W * 0.18f, _h * 0.48f);
+                    var drum = ClamshellMeshFactory.Prism(r, _sp * 0.72f, 10);
+                    ClamshellParts.Spawn(_p, "ReactorCore", drum, P(i * _W * 0.22f, _yc, r), Quaternion.identity, IronFaunaPalette.GunmetalFrame);
+                    var cap = ClamshellMeshFactory.Prism(r * 0.65f, _sp * 0.08f, 10);
+                    ClamshellParts.Spawn(_p, "ReactorGlow", cap, P(i * _W * 0.22f, _yc + _sp * 0.38f, r), Quaternion.identity, IronFaunaPalette.OrangeJointCore, true);
+                }
             }
         }
     }

@@ -64,8 +64,9 @@ namespace IronFauna.Menu
             p.Row(box.transform, "ANNOUNCER VOLUME", () => Pct(GameSettings.AnnouncerVolume), d => GameSettings.AnnouncerVolume = Step(GameSettings.AnnouncerVolume, d, 0f, 1f));
 
             p.Header(box.transform, "CONTROLS");
-            p.Row(box.transform, "MOUSE SENSITIVITY", () => Pct(GameSettings.MouseSensitivity), d => GameSettings.MouseSensitivity = Step(GameSettings.MouseSensitivity, d, 0.2f, 3f));
+            p.Row(box.transform, "MOUSE / STICK SENSITIVITY", () => Pct(GameSettings.MouseSensitivity), d => GameSettings.MouseSensitivity = Step(GameSettings.MouseSensitivity, d, 0.2f, 3f));
             p.Row(box.transform, "CAMERA SHAKE", () => Pct(GameSettings.CameraShake), d => GameSettings.CameraShake = Step(GameSettings.CameraShake, d, 0f, 1.5f));
+            p.Row(box.transform, "CONTROLS HUD", () => GameSettings.ShowControlsHud ? "ON" : "OFF", d => GameSettings.ShowControlsHud = !GameSettings.ShowControlsHud);
 
             MenuUI.Spacer(box.transform, 10f, true);
             var buttons = MenuUI.NewRect(box.transform, "SettingsButtons");
@@ -74,7 +75,7 @@ namespace IronFauna.Menu
             var reset = MenuUI.CreateButton(buttons, "RESET TO DEFAULTS", 24, IronFaunaPalette.UiButton, IronFaunaPalette.UiSelect, IronFaunaPalette.UiTextDim, () =>
             {
                 GameSettings.MasterVolume = 1f; GameSettings.SfxVolume = 1f; GameSettings.AnnouncerVolume = 1f; GameSettings.MusicVolume = 0.8f;
-                GameSettings.MouseSensitivity = 1f; GameSettings.CameraShake = 1f;
+                GameSettings.MouseSensitivity = 1f; GameSettings.CameraShake = 1f; GameSettings.ShowControlsHud = true;
                 GameSettings.DisplayMode = 1; GameSettings.ResolutionIndex = -1; GameSettings.Quality = -1;
                 GameSettings.VSync = true; GameSettings.FrameCapIndex = 1;
                 GameSettings.Apply(true); GameSettings.Save(); p.Refresh();
