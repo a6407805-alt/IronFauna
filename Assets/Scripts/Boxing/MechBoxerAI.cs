@@ -13,6 +13,8 @@ namespace IronFauna.Boxing
         public float idealRange = 2.7f;
         /// <summary>Keep this far inside the centre (half-size of the floor); &lt;= 0 uses the boxer's ring size.</summary>
         public float edgeHalfSize = 22f;
+        [Tooltip("Title-screen sparring: boxing combos and kicks only, grabs become short clinches (no throws, finishers or limb tears)")]
+        public bool sparring;
 
         private MechBoxer _me;
         private float _circleDir = 1f;
@@ -233,7 +235,13 @@ namespace IronFauna.Boxing
             if (_me.holding)
             {
                 _holdT += dt;
-                if (!_holdActed && _holdT > Random.Range(0.45f, 1.05f))
+                if (sparring)
+                {
+                    // clinch: tie up, a couple of short knees, then break apart
+                    if (!_holdActed && _holdT > Random.Range(0.5f, 0.9f)) { _holdActed = true; _grabT = Mathf.Max(_grabT, 0.9f); }
+                    if (_holdActed && _holdT > 1.4f) _grabT = 0f;
+                }
+                else if (!_holdActed && _holdT > Random.Range(0.45f, 1.05f))
                 {
                     _holdActed = true;
                     float r = Random.value;
@@ -255,6 +263,7 @@ namespace IronFauna.Boxing
                 if (_holdActed && _holdT > 3.2f) { _grabT = 0f; _me.intent.sit = false; }   // finishers run up to ~1.7 s
             }
             else if (_grabT > 0f && _grabT < 0.4f) _grabT = 0f;
+            if (sparring && _me.holding) { _me.intent.punch = PunchType.None; _me.intent.sit = false; }   // a clinch never becomes a finisher
             _me.intent.grab = _grabT > 0f;
             if (_me.intent.grab) _me.intent.move = _me.intent.sit ? new Vector2(0f, -1f) : new Vector2(0f, 1f);
 
@@ -295,8 +304,11 @@ namespace IronFauna.Boxing
                 foreach (var p in gc) _combo.Enqueue(p);
                 return;
             }
-            var c = Combos[Random.Range(0, Combos.Length)];
+            var c = sparring ? Combos[SparringCombos[Random.Range(0, SparringCombos.Length)]] : Combos[Random.Range(0, Combos.Length)];
             foreach (var p in c) _combo.Enqueue(p);
         }
+
+        // boxing combos, teeps, roundhouses, elbows and clinch knees (no takedowns, flying or spinning moves)
+        private static readonly int[] SparringCombos = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 12, 13, 17 };
     }
 }

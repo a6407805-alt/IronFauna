@@ -114,8 +114,16 @@ namespace IronFauna.Menu
             _loadout.legPose = LegPosePreset.Pose1_HumanLeg;   // fighters stand on human legs
 
             _stage = new GameObject("MechShowcaseStage").AddComponent<MechShowcaseStage>();
+            _stage.transform.position = ShowcaseOffset;   // the garage hangar; the sparring pit owns the origin
             _stage.Build();
             RebuildMech();
+
+            // title backdrop (owner 2026-11-29): the squad hub, the underground sparring pit, ringside coaches, wagers
+            var party = IronFauna.Menu.Lobby.PartySession.Instance;
+            party.RebuildRoster();
+            _pit = IronFauna.Menu.Lobby.LobbyPitArena.Build(null, _stage.StageCamera);
+            _pitDirector = IronFauna.Menu.Lobby.LobbyPitDirector.Create(_pit);
+            _betting = IronFauna.Menu.Lobby.LobbyBettingManager.Create(_pitDirector);
 
             MenuUI.EnsureEventSystem();
             BuildTitle();
@@ -131,6 +139,38 @@ namespace IronFauna.Menu
         }
 
         private GameSettingsPanel _settings;
+        private static readonly Vector3 ShowcaseOffset = new Vector3(0f, 0f, -400f);
+        private IronFauna.Menu.Lobby.LobbyPitArena _pit;
+        private IronFauna.Menu.Lobby.LobbyPitDirector _pitDirector;
+        private IronFauna.Menu.Lobby.LobbyBettingManager _betting;
+        private bool _joiningPartyMatch;
+
+        /// <summary>The squad host started a fight: follow them into its waiting lobby (called by PartySession).</summary>
+        public void JoinPartyMatch()
+        {
+            var party = IronFauna.Menu.Lobby.PartySession.Existing;
+            if (party == null || !party.IsMember || !party.Connected) return;
+            if (_onReturnToMatch != null) return;
+            _joiningPartyMatch = true;
+            _matchConfig.netRole = IronFauna.Brawl.BrawlNetRole.Client;
+            _matchConfig.joinCode = party.JoinCode;
+            _matchConfig.localPlayers = 1;
+            StartBrawl();
+            _joiningPartyMatch = false;
+        }
+
+        /// <summary>The fight builds its arena at the origin this frame: the pit goes now, not at the end of the frame.</summary>
+        private void DestroyPit()
+        {
+            if (_pit == null) return;
+            _pit.ExitView();
+            if (_pitDirector != null) _pitDirector.Shutdown();
+            _pit.gameObject.SetActive(false);
+            Destroy(_pit.gameObject);
+            _pit = null;
+            _pitDirector = null;
+            _betting = null;
+        }
 
         private void OpenSettings()
         {
@@ -201,6 +241,7 @@ namespace IronFauna.Menu
             _titleCanvas.SetActive(true);
             _garageCanvas.SetActive(false);
             HideSetupScreens();
+            if (_betting != null) _betting.SetVisible(true);
             _stage.autoSpin = true;
             _stage.allowUserOrbit = false;
             _stage.Frame(_stage.Mech.HipHeight + 0.6f, 10.5f, 2.2f);
@@ -211,6 +252,28 @@ namespace IronFauna.Menu
         /// (Esc reloads the menu).</summary>
         public void StartBrawl()
         {
+            // an online squad fights together: the host opens the fight for everyone, members follow the host
+            var party = IronFauna.Menu.Lobby.PartySession.Existing;
+            if (party != null && party.Online && _onReturnToMatch == null)
+            {
+                if (party.IsMember && !_joiningPartyMatch)
+                {
+                    UiSfx.Back();
+                    party.Say("YOU'RE IN A SQUAD - THE HOST STARTS THE FIGHT (OR LEAVE THE SQUAD)", 5f);
+                    return;
+                }
+                if (party.IsHost)
+                {
+                    if (!party.Connected)
+                    {
+                        UiSfx.Back();
+                        party.Say("YOUR SQUAD ROOM IS STILL OPENING - TRY AGAIN IN A MOMENT", 4f);
+                        return;
+                    }
+                    _matchConfig.netRole = IronFauna.Brawl.BrawlNetRole.Host;
+                    party.HostStartingMatch();   // refunds open wagers, pulls members into the waiting lobby
+                }
+            }
             _colorPicker?.Hide();
             RevertLockedSlots(false);
             // the tournament keeps its music through the bracket; a brawl's fight music starts with the round
@@ -218,6 +281,7 @@ namespace IronFauna.Menu
             _titleCanvas.SetActive(false);
             _garageCanvas.SetActive(false);
             HideSetupScreens();
+            DestroyPit();
             if (_stage != null)
             {
                 _stage.enabled = false;
@@ -327,6 +391,7 @@ namespace IronFauna.Menu
             RebuildMech();
             _titleCanvas.SetActive(false);
             HideSetupScreens();
+            if (_pit != null) _pit.ExitView();   // back to the hangar lights for the turntable
             _garageCanvas.SetActive(true);
             UpdateGarageResponsiveLayout();
             _stage.autoSpin = false;
@@ -381,10 +446,9 @@ namespace IronFauna.Menu
 
             MenuUI.Spacer(content, 18f);
 
+            // owner 2026-11-29: five entries; the co-op campaign lives in FIGHT (BRAWL), pilots & upgrades in the GARAGE
             AddTitleButton(content, "TOURNAMENT CAMPAIGN", ShowTournamentSetup, IronFaunaPalette.CrimsonFront);
-            AddTitleButton(content, "CO-OP CAMPAIGN (7 ACTS)", ShowCoopCampaignSetup, IronFaunaPalette.UiSelect);
             AddTitleButton(content, "FIGHT (BRAWL)", ShowBrawlSetup);
-            AddTitleButton(content, "PILOTS & UPGRADES", ShowPilots);
             AddTitleButton(content, "GARAGE", ShowGarage);
             AddTitleButton(content, "SETTINGS", OpenSettings);
             AddTitleButton(content, "QUIT", Quit);
@@ -509,7 +573,7 @@ namespace IronFauna.Menu
             bottomLayout.childForceExpandWidth = true;
             var backBtn = AddBarButton(bottom, "BACK", () => { if (_onReturnToMatch != null) ReturnToMatchFromGarage(); else ShowTitle(); }, IronFaunaPalette.UiButton);
             _garageBackBtnText = backBtn.GetComponentInChildren<Text>();
-            AddBarButton(bottom, "UPGRADES", ShowPilots, IronFaunaPalette.UiButton);
+            AddBarButton(bottom, "COACH & UPGRADES", ShowPilots, IronFaunaPalette.UiButton);
             AddBarButton(bottom, "RANDOMIZE", Randomize, IronFaunaPalette.UiButton);
             AddBarButton(bottom, "RESET", ResetLoadout, IronFaunaPalette.UiButton);
             AddBarButton(bottom, "SAVE", Save, IronFaunaPalette.UiButton);
@@ -890,6 +954,7 @@ namespace IronFauna.Menu
             RefreshAll();
             CaptureMechPortrait();
             if (reverted && _saveStatus != null) _saveStatus.text = "SAVED (LOCKED PREVIEW PARTS REVERTED)";
+            IronFauna.Menu.Lobby.PartySession.Existing?.NotifyLocalProfileChanged();   // the squad (and the pit) see the new build
         }
 
         private void CaptureMechPortrait()

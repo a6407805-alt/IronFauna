@@ -48,6 +48,12 @@ namespace IronFauna.Brawl
         public const byte PLobbyReady = 10; // client -> host (reliable): ready toggle
         public const byte PReturnLobby = 11;// host -> clients (reliable): return from match to waiting lobby
         public const byte PUpdatePilot = 12;// client -> host (reliable): updated pilot/loadout from lobby garage
+        public const byte PParty = 13;      // host -> clients: title-screen party hub, pit sparring, wagers (PartySession)
+        public const byte PPartyUp = 14;    // client -> host (reliable): party requests (wagers, new room after a promote)
+
+        /// <summary>Most friends this room accepts (the title-screen party is a 4-player squad: 3).</summary>
+        public int maxRemotePlayers = MaxRemotePlayers;
+        public bool IsRunning => _driver.IsCreated;
 
         public BrawlNetRole role = BrawlNetRole.Offline;
         public string JoinCode { get; private set; } = "";
@@ -102,6 +108,8 @@ namespace IronFauna.Brawl
         public event Action<RemotePlayer> PlayerLeft;
         /// <summary>Client: a host packet arrived (type, body).</summary>
         public event Action<byte, byte[]> HostPacket;
+        /// <summary>Host: a friend sent a packet this class does not handle itself (type, body).</summary>
+        public event Action<RemotePlayer, byte, byte[]> ClientPacket;
         public event Action Disconnected;
 
         private NetworkDriver _driver;
@@ -425,7 +433,7 @@ namespace IronFauna.Brawl
                 if (type == PHello)
                 {
                     if (FindPlayer(conn) != null) return;
-                    if (Players.Count >= MaxRemotePlayers) { _driver.Disconnect(conn); return; }
+                    if (Players.Count >= Mathf.Clamp(maxRemotePlayers, 1, MaxRemotePlayers)) { _driver.Disconnect(conn); return; }
                     PilotProfile pilot = null;
                     try { pilot = JsonUtility.FromJson<PilotProfile>(br.ReadString()); } catch { }
                     if (pilot == null) pilot = new PilotProfile { name = "FRIEND" };
@@ -480,7 +488,42 @@ namespace IronFauna.Brawl
                     p.slipSerial = br.ReadInt32();
                     p.camYaw = br.ReadSingle();
                 }
+                else
+                {
+                    var p = FindPlayer(conn);
+                    if (p == null) return;
+                    p.lastSeen = Time.unscaledTime;
+                    int pos = (int)br.BaseStream.Position;
+                    byte[] body = new byte[data.Length - pos];
+                    Array.Copy(data, pos, body, 0, body.Length);
+                    ClientPacket?.Invoke(p, type, body);
+                }
             }
+        }
+
+        /// <summary>Host: drops a friend from the room (party KICK).</summary>
+        public void Kick(RemotePlayer p)
+        {
+            if (p == null || role != BrawlNetRole.Host || !_driver.IsCreated) return;
+            try { if (p.conn.IsCreated) _driver.Disconnect(p.conn); } catch { }
+            HostDrop(p.conn);
+        }
+
+        /// <summary>
+        /// Forgets every event handler. A match that borrowed the party's connection calls this when it ends, so its
+        /// handlers (on objects that are about to be destroyed) never run again; the party hooks itself back up.
+        /// </summary>
+        public void ClearSubscribers()
+        {
+            RoomReady = null;
+            PlayerJoined = null;
+            PlayerReadyChanged = null;
+            PlayerUpdated = null;
+            PlayerLeft = null;
+            HostPacket = null;
+            ClientPacket = null;
+            Disconnected = null;
+            LocalGhost = null;
         }
 
         private void HostDrop(NetworkConnection conn)

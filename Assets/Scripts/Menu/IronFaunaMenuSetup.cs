@@ -98,6 +98,9 @@ namespace IronFauna.Menu
         // ================================================================ screen switching
         private void HideSetupScreens()
         {
+            // every non-garage screen keeps the sparring pit behind it; only the title shows the wager bar
+            if (_betting != null) _betting.SetVisible(false);
+            if (_pit != null) _pit.EnterView();
             if (_pilotsCanvas != null) _pilotsCanvas.SetActive(false);
             if (_tournamentSetupCanvas != null) _tournamentSetupCanvas.SetActive(false);
             if (_brawlSetupCanvas != null) _brawlSetupCanvas.SetActive(false);

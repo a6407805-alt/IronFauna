@@ -147,6 +147,46 @@ namespace IronFauna.Core
         public static readonly Color CobaltFront       = new Color32(0x2F, 0x6F, 0xC8, 0xFF); // #2F6FC8 Cobalt Lancer front
         public static readonly Color CobaltRear        = new Color32(0x1B, 0x35, 0x66, 0xFF); // #1B3566 Cobalt Lancer rear
 
+        // Lobby pit (title-screen underground sparring ring, party hub, coaches, betting)
+        public static readonly Color PitConcrete       = new Color32(0x1A, 0x1C, 0x20, 0xFF); // #1A1C20 Wet underground concrete floor
+        public static readonly Color PitWall           = new Color32(0x24, 0x26, 0x2A, 0xFF); // #24262A Pit retaining walls
+        public static readonly Color PitCanvas         = new Color32(0x4A, 0x4D, 0x52, 0xFF); // #4A4D52 Scuffed steel ring deck
+        public static readonly Color PitCanvasLine     = new Color32(0x30, 0x33, 0x38, 0xFF); // #303338 Deck plate seams
+        public static readonly Color PitRust           = new Color32(0x5E, 0x34, 0x22, 0xFF); // #5E3422 Rusted girders, chain-link frames
+        public static readonly Color PitSpot           = new Color32(0xFF, 0xE8, 0xC8, 0xFF); // #FFE8C8 Tungsten fight spotlights
+        public static readonly Color PitAmberLamp      = new Color32(0xFF, 0x9A, 0x3C, 0xFF); // #FF9A3C Caged sodium work lamps
+        public static readonly Color PitFog            = new Color32(0x08, 0x09, 0x0C, 0xFF); // #08090C Smoky pit darkness
+        public static readonly Color CornerBlue        = new Color32(0x2E, 0x7B, 0xFF, 0xFF); // #2E7BFF Blue corner (P1)
+        public static readonly Color CornerBlueDark    = new Color32(0x14, 0x2E, 0x66, 0xFF); // #142E66 Blue corner pad shadow
+        public static readonly Color CornerRed         = new Color32(0xE8, 0x2C, 0x30, 0xFF); // #E82C30 Red corner (P2)
+        public static readonly Color CornerRedDark     = new Color32(0x5C, 0x12, 0x16, 0xFF); // #5C1216 Red corner pad shadow
+        public static readonly Color CornerNeutral     = new Color32(0xC8, 0xCC, 0xD2, 0xFF); // #C8CCD2 Neutral corners / P3-P4
+        public static readonly Color CoachSkin         = new Color32(0xB0, 0x86, 0x6A, 0xFF); // #B0866A Coach face and hands
+        public static readonly Color CoachSkinDark     = new Color32(0x6E, 0x4E, 0x3A, 0xFF); // #6E4E3A Coach face, darker tone
+        public static readonly Color CoachBoots        = new Color32(0x14, 0x15, 0x18, 0xFF); // #141518 Work boots, headset
+        public static readonly Color CoachTablet       = new Color32(0x7C, 0xE8, 0xFF, 0xFF); // #7CE8FF Glowing telemetry tablet screen
+        public static readonly Color ScrapGold         = new Color32(0xFF, 0xC4, 0x3A, 0xFF); // #FFC43A Scrap coin / wager badge
+        public static readonly Color HostCrown         = new Color32(0xFF, 0xD2, 0x4A, 0xFF); // #FFD24A Party host crown
+        public static readonly Color PartyReady        = new Color32(0x3F, 0xD4, 0x6B, 0xFF); // #3FD46B Ready pip
+        public static readonly Color PartyNotReady     = new Color32(0x5A, 0x60, 0x68, 0xFF); // #5A6068 Not-ready pip
+        public static readonly Color MicLive           = new Color32(0x3F, 0xD4, 0x6B, 0xFF); // #3FD46B Party sounds on
+        public static readonly Color MicMuted          = new Color32(0xC8, 0x28, 0x2E, 0xFF); // #C8282E Party sounds muted
+
+        /// <summary>Corner colour for a party slot: 0 blue, 1 red, 2-3 neutral.</summary>
+        public static Color CornerColor(int slot) => slot == 0 ? CornerBlue : slot == 1 ? CornerRed : CornerNeutral;
+
+        /// <summary>Coach jumpsuit colours (garage COACH SUIT option).</summary>
+        public static readonly Color[] CoachSuits =
+        {
+            new Color32(0x2B, 0x31, 0x3A, 0xFF), // #2B313A Pit-crew charcoal
+            new Color32(0x1E, 0x3E, 0x7A, 0xFF), // #1E3E7A Corner blue
+            new Color32(0x7A, 0x1E, 0x24, 0xFF), // #7A1E24 Corner red
+            new Color32(0x4E, 0x5A, 0x2E, 0xFF), // #4E5A2E Army surplus olive
+            new Color32(0xC2, 0x6A, 0x1C, 0xFF), // #C26A1C Hi-vis orange
+            new Color32(0xD8, 0xD4, 0xC8, 0xFF), // #D8D4C8 Lab white
+        };
+        public static readonly string[] CoachSuitNames = { "PIT CHARCOAL", "CORNER BLUE", "CORNER RED", "SURPLUS OLIVE", "HI-VIS ORANGE", "LAB WHITE" };
+
         public struct PaintScheme
         {
             public readonly string name;

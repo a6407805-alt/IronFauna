@@ -45,6 +45,8 @@ namespace IronFauna.Brawl
 
         public bool IsKO { get; private set; }
         public bool IsDown => _downT > 0f || IsKO;
+        [Tooltip("Title-screen sparring: letting go of a grab breaks the clinch instead of throwing, and hold moves are ignored")]
+        public bool clinchOnly;
         public Rigidbody Pelvis => _pelvis != null ? _pelvis.rb : null;
         public Vector3 Position => _pelvis != null ? _pelvis.rb.position : transform.position;
         /// <summary>World position of the head (falls back to the pelvis once the head is gone).</summary>
@@ -1491,11 +1493,16 @@ namespace IronFauna.Brawl
                 ghost.holdAction = PunchType.None;
                 return;
             }
-            if (!want) { Throw(); return; }
+            if (!want)
+            {
+                if (clinchOnly && _held != null) BreakFree(_held); else Throw();
+                return;
+            }
 
             // buttons while holding: LMB throw, RMB / Q tear, E / Space slam; a wielded limb swings on any strike
             var act = ghost.holdAction;
             ghost.holdAction = PunchType.None;
+            if (clinchOnly) act = PunchType.None;
             bool weapon = _held == null;
             if (act != PunchType.None && _slamT < 0f)
             {

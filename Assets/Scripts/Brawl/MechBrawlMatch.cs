@@ -190,12 +190,16 @@ namespace IronFauna.Brawl
             {
                 BoxingSfx.Attach(_camera.gameObject);
             }
-            _net = gameObject.AddComponent<MechBrawlNet>();
+            Running = true;
+            // an online title-screen party lends its live connection, so the squad arrives in the waiting lobby together
+            _net = IronFauna.Menu.Lobby.PartySession.LendNet(config);
+            _netBorrowed = _net != null;
+            if (_net == null) _net = gameObject.AddComponent<MechBrawlNet>();
             if (config.netRole == BrawlNetRole.Client) config.localPlayers = 1;
             if (config.netRole != BrawlNetRole.Offline)
             {
                 HookNetwork();
-                _net.StartNetwork(config.netRole, config.joinCode);
+                if (!_netBorrowed) _net.StartNetwork(config.netRole, config.joinCode);
             }
             _announcer = gameObject.AddComponent<BrawlAnnouncer>();
             _pause = gameObject.AddComponent<BrawlPauseMenu>();
@@ -1483,8 +1487,25 @@ namespace IronFauna.Brawl
             SceneManager.LoadScene(SceneManager.GetActiveScene().name);
         }
 
+        /// <summary>True while a brawl / tournament runs (the title-screen party hub hides itself).</summary>
+        public static bool Running { get; private set; }
+        private bool _netBorrowed;
+
+        /// <summary>Leaves a running match for the title screen (the party host went back to the menu).</summary>
+        public static void ExitRunningMatch()
+        {
+            var m = FindAnyObjectByType<MechBrawlMatch>();
+            if (m != null) m.Exit();
+        }
+
         private void OnDestroy()
         {
+            Running = false;
+            if (_netBorrowed && _net != null)
+            {
+                _net.ClearSubscribers();
+                IronFauna.Menu.Lobby.PartySession.ReturnNet(_net);
+            }
             BreakableProp.Shattered -= OnShattered;
             FallingTree.TreeFelled -= OnTreeFelled;
             BoxingFeel.Clear();

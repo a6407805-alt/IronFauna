@@ -233,7 +233,8 @@ namespace IronFauna.Menu
         private void ApplyCamera()
         {
             if (StageCamera == null) return;
-            Vector3 focus = new Vector3(0f, focusHeight, 0f);
+            // relative to the stage: the hangar sits away from the world origin, where the title-screen pit is
+            Vector3 focus = transform.position + new Vector3(0f, focusHeight, 0f);
             Quaternion orbit = Quaternion.Euler(pitch, yaw, 0f);
             Vector3 pos = focus + orbit * new Vector3(0f, 0f, -distance);
             Transform cam = StageCamera.transform;

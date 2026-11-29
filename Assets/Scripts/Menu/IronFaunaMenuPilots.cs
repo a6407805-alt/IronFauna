@@ -38,7 +38,7 @@ namespace IronFauna.Menu
             var bg = MenuUI.Panel(root, "Backdrop", IronFaunaPalette.WithAlpha(IronFaunaPalette.StudioBackdrop, 0.9f));
             MenuUI.Fill(bg.rectTransform);
 
-            var header = MenuUI.Label(root, "PILOTS & UPGRADES", 56, IronFaunaPalette.UiText, TextAnchor.MiddleLeft, FontStyle.Bold);
+            var header = MenuUI.Label(root, "COACH, PILOTS & UPGRADES", 56, IronFaunaPalette.UiText, TextAnchor.MiddleLeft, FontStyle.Bold);
             MenuUI.Place(header.rectTransform, new Vector2(0.02f, 0.9f), new Vector2(0.7f, 0.98f), Vector2.zero, Vector2.zero);
             MenuUI.Fit(header, 20);
 
@@ -59,6 +59,7 @@ namespace IronFauna.Menu
 
         private void RebuildPilots()
         {
+            IronFauna.Menu.Lobby.PartySession.Existing?.NotifyLocalProfileChanged();   // name, tag, upgrades: the squad sees them
             for (int i = _pilotList.childCount - 1; i >= 0; i--) Destroy(_pilotList.GetChild(i).gameObject);
             for (int i = _pilotDetail.childCount - 1; i >= 0; i--) Destroy(_pilotDetail.GetChild(i).gameObject);
             _pilotSel = Mathf.Clamp(_pilotSel, 0, PilotStore.Count - 1);
@@ -153,8 +154,46 @@ namespace IronFauna.Menu
 
             // footer: status + delete
             var status = MenuUI.Label(_pilotDetail, _pilotStatus, 18, IronFaunaPalette.UiAccent, TextAnchor.MiddleLeft, FontStyle.Bold);
-            MenuUI.Place(status.rectTransform, Vector2.zero, new Vector2(0.78f, 0.07f), Vector2.zero, Vector2.zero);
+            MenuUI.Place(status.rectTransform, Vector2.zero, new Vector2(0.36f, 0.07f), Vector2.zero, Vector2.zero);
             MenuUI.Fit(status, 10);
+
+            // ringside coach (the pilot's figure at the pit's corner on the title screen): crew tag, suit, skin
+            var tagLbl = MenuUI.Label(_pilotDetail, "TAG", 15, IronFaunaPalette.UiTextDim, TextAnchor.MiddleRight, FontStyle.Bold);
+            MenuUI.Place(tagLbl.rectTransform, new Vector2(0.36f, 0f), new Vector2(0.405f, 0.065f), Vector2.zero, new Vector2(-6f, 0f));
+            var tagField = BuildInputField(_pilotDetail, pilot.clan ?? "");
+            MenuUI.Place((RectTransform)tagField.transform, new Vector2(0.405f, 0f), new Vector2(0.5f, 0.065f), Vector2.zero, Vector2.zero);
+            tagField.characterLimit = 6;
+            if (tagField.placeholder is Text tagPh) tagPh.text = "CLAN";
+            tagField.onEndEdit.AddListener(v =>
+            {
+                pilot.clan = string.IsNullOrWhiteSpace(v) ? "" : v.Trim().ToUpperInvariant();
+                PilotStore.Save();
+                IronFauna.Menu.Lobby.PartySession.Existing?.NotifyLocalProfileChanged();
+                _pilotStatus = string.IsNullOrEmpty(pilot.clan) ? "CREW TAG CLEARED." : $"CREW TAG SET: <{pilot.clan}>";
+                RebuildPilots();
+            });
+            int suits = IronFaunaPalette.CoachSuits.Length;
+            var suitBtn = MenuUI.CreateButton(_pilotDetail, "COACH: " + IronFaunaPalette.CoachSuitNames[((pilot.coachSuit % suits) + suits) % suits], 15,
+                IronFaunaPalette.UiButton, IronFaunaPalette.UiSelect, IronFaunaPalette.UiText, () =>
+                {
+                    pilot.coachSuit = (pilot.coachSuit + 1) % suits;
+                    PilotStore.Save();
+                    IronFauna.Menu.Lobby.PartySession.Existing?.NotifyLocalProfileChanged();
+                    RebuildPilots();
+                });
+            MenuUI.Place((RectTransform)suitBtn.transform, new Vector2(0.51f, 0f), new Vector2(0.68f, 0.065f), Vector2.zero, Vector2.zero);
+            var swatch = MenuUI.Panel(suitBtn.transform, "Swatch", IronFaunaPalette.CoachSuits[((pilot.coachSuit % suits) + suits) % suits]);
+            MenuUI.Place(swatch.rectTransform, Vector2.zero, new Vector2(1f, 0f), Vector2.zero, new Vector2(0f, 5f));
+            swatch.raycastTarget = false;
+            var skinBtn = MenuUI.CreateButton(_pilotDetail, pilot.coachSkin == 1 ? "SKIN: DARK" : "SKIN: LIGHT", 15,
+                IronFaunaPalette.UiButton, IronFaunaPalette.UiSelect, IronFaunaPalette.UiText, () =>
+                {
+                    pilot.coachSkin = pilot.coachSkin == 1 ? 0 : 1;
+                    PilotStore.Save();
+                    IronFauna.Menu.Lobby.PartySession.Existing?.NotifyLocalProfileChanged();
+                    RebuildPilots();
+                });
+            MenuUI.Place((RectTransform)skinBtn.transform, new Vector2(0.69f, 0f), new Vector2(0.79f, 0.065f), Vector2.zero, Vector2.zero);
             if (PilotStore.Count > 1)
             {
                 var del = MenuUI.CreateButton(_pilotDetail, "DELETE PILOT", 18, IronFaunaPalette.MaroonRear, IronFaunaPalette.CrimsonFront, IronFaunaPalette.UiText,
