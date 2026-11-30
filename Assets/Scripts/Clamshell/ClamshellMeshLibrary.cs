@@ -20,8 +20,8 @@ namespace IronFauna.Clamshell
         private static readonly Dictionary<string, Mesh> Sources = new Dictionary<string, Mesh>();
         private static readonly Dictionary<string, PartRole[]> Roles = new Dictionary<string, PartRole[]>();
 
-        /// <summary>Colour role per sub-mesh, taken from the Blender material name (Shell, Panel, Hazard, Dark, Frame, Glow, Core, Copper).</summary>
-        public enum PartRole { Shell, Panel, Hazard, Dark, Frame, Glow, Core, Copper }
+        /// <summary>Colour role per sub-mesh, taken from the Blender material name.</summary>
+        public enum PartRole { Shell, Panel, Hazard, Dark, Frame, Glow, Core, Copper, Gold, Plasma, Acid, Frost, Void }
         private static readonly HashSet<string> Missing = new HashSet<string>();
         private static readonly Dictionary<string, Matrix4x4> NodeMatrices = new Dictionary<string, Matrix4x4>();
 
@@ -200,6 +200,11 @@ namespace IronFauna.Clamshell
         private static PartRole RoleFromName(string materialName)
         {
             string n = materialName.ToLowerInvariant();
+            if (n.Contains("gold")) return PartRole.Gold;
+            if (n.Contains("plasma")) return PartRole.Plasma;
+            if (n.Contains("acid")) return PartRole.Acid;
+            if (n.Contains("frost")) return PartRole.Frost;
+            if (n.Contains("void")) return PartRole.Void;
             if (n.Contains("panel") || n.Contains("white")) return PartRole.Panel;
             if (n.Contains("hazard") || n.Contains("yellow")) return PartRole.Hazard;
             if (n.Contains("dark")) return PartRole.Dark;

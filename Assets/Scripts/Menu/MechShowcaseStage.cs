@@ -81,6 +81,31 @@ namespace IronFauna.Menu
             if (_turntable != null) _turntable.localRotation = Quaternion.Euler(0f, yaw + 180f, 0f);
         }
 
+        /// <summary>
+        /// Docks the showcase mech directly onto the Title Screen's Boxing Ring deck (hiding the old
+        /// black-void floor and yellow primitive disc so the mech stands flush on the ring canvas under
+        /// the overhead arena spotlights), or restores the fallback hangar position when opened mid-match.
+        /// </summary>
+        public void DockInPitRing(bool inRing, float deckTop, Vector3 hangarFallbackPos)
+        {
+            transform.position = inRing ? new Vector3(0f, deckTop, 0f) : hangarFallbackPos;
+            foreach (string n in new[] { "BlueprintFloor", "TurntableHazardRing" })
+            {
+                var t = transform.Find(n);
+                if (t != null) t.gameObject.SetActive(!inRing);
+            }
+            if (_turntable != null)
+            {
+                var deck = _turntable.Find("TurntableDeck");
+                if (deck != null) deck.gameObject.SetActive(!inRing);
+                if (Mech != null) Mech.transform.localPosition = new Vector3(0f, inRing ? 0f : 0.12f, 0f);
+            }
+            foreach (var l in GetComponentsInChildren<Light>(true))
+            {
+                if (l != null) l.enabled = !inRing;
+            }
+        }
+
         public void SnapCamera()
         {
             _targetYaw = yaw;

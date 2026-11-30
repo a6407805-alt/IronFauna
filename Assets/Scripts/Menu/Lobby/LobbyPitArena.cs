@@ -34,8 +34,11 @@ namespace IronFauna.Menu.Lobby
         private readonly List<Light> _ownDisabledDirectionals = new List<Light>();
         private float _cheer;
         private bool _inView;
+        private bool _garageSpotlight;
         private Light _flicker;
         private float _flickerT;
+        private readonly List<(Light light, Quaternion wideRot, float wideAngle, float wideIntensity)> _fightSpots = new List<(Light, Quaternion, float, float)>();
+        private GameObject _scoreboardGo;
 
         // saved hangar settings while the pit owns the view
         private Color _fogColor, _ambSky, _ambEq, _ambGround;
@@ -147,6 +150,62 @@ namespace IronFauna.Menu.Lobby
         }
 
         public bool InView => _inView;
+
+        /// <summary>
+        /// Garage-in-the-Ring mode: keeps the boxing ring, steel ropes, concrete pit and dust visible,
+        /// focuses all 4 overhead tungsten spotlights straight down onto the center of the ring where
+        /// the player's Garage mech stands, activates the volumetric spotlight cone, and pauses the pit
+        /// camera director so MechShowcaseStage's orbit/zoom camera owns the view.
+        /// </summary>
+        public void SetGarageSpotlightMode(bool active)
+        {
+            _garageSpotlight = active;
+            if (active)
+            {
+                if (!_inView) EnterView();
+                if (CameraDirector != null) CameraDirector.active = false;
+                Vector3 centerTarget = new Vector3(0f, DeckTop + 1.85f, 0f);
+                for (int i = 0; i < _fightSpots.Count; i++)
+                {
+                    var sp = _fightSpots[i];
+                    if (sp.light == null) continue;
+                    sp.light.enabled = true;
+                    sp.light.transform.localRotation = Quaternion.LookRotation((centerTarget - sp.light.transform.localPosition).normalized, Vector3.up);
+                    sp.light.spotAngle = 52f;
+                    sp.light.innerSpotAngle = 26f;
+                    sp.light.intensity = i < 2 ? 78f : 54f;
+                }
+                // Crisp ring spotlight bounce + reflection so metallic armor bevels pop without dark muddiness
+                RenderSettings.ambientSkyColor = IronFaunaPalette.Lerp(IronFaunaPalette.PitFog, IronFaunaPalette.StudioFill, 0.58f);
+                RenderSettings.ambientEquatorColor = IronFaunaPalette.Lerp(IronFaunaPalette.PitFog, IronFaunaPalette.StudioFill, 0.28f);
+                RenderSettings.reflectionIntensity = 0.92f;
+                if (_scoreboardGo != null) _scoreboardGo.SetActive(false);
+            }
+            else
+            {
+                for (int i = 0; i < _fightSpots.Count; i++)
+                {
+                    var sp = _fightSpots[i];
+                    if (sp.light == null) continue;
+                    sp.light.transform.localRotation = sp.wideRot;
+                    sp.light.spotAngle = sp.wideAngle;
+                    sp.light.innerSpotAngle = 34f;
+                    sp.light.intensity = sp.wideIntensity;
+                }
+                if (_scoreboardGo != null) _scoreboardGo.SetActive(true);
+                if (_inView)
+                {
+                    RenderSettings.ambientSkyColor = IronFaunaPalette.Lerp(IronFaunaPalette.PitFog, IronFaunaPalette.StudioFill, 0.35f);
+                    RenderSettings.ambientEquatorColor = IronFaunaPalette.Lerp(IronFaunaPalette.PitFog, IronFaunaPalette.PitAmberLamp, 0.08f);
+                    RenderSettings.reflectionIntensity = 0.45f;
+                }
+                if (_inView && CameraDirector != null)
+                {
+                    CameraDirector.active = true;
+                    CameraDirector.Snap();
+                }
+            }
+        }
 
         /// <summary>The crowd jumps (0..1, decays by itself).</summary>
         public void Cheer(float amount) => _cheer = Mathf.Clamp01(Mathf.Max(_cheer, amount));
@@ -345,7 +404,7 @@ namespace IronFauna.Menu.Lobby
         {
             var g = Group("PitWalls");
             const int sides = 12;
-            const float height = 10f;
+            const float height = 14f;
             for (int i = 0; i < sides; i++)
             {
                 float a0 = i / (float)sides * Mathf.PI * 2f, a1 = (i + 1) / (float)sides * Mathf.PI * 2f;
@@ -361,21 +420,21 @@ namespace IronFauna.Menu.Lobby
                 Matte(col, IronFaunaPalette.PitRust);
                 if (i % 3 == 0)
                 {
-                    Vector3 lampP = p0 * 0.95f + Vector3.up * 5.2f;
+                    Vector3 lampP = p0 * 0.95f + Vector3.up * 7.8f;
                     Box(g, "Cage", lampP, new Vector3(0.36f, 0.5f, 0.36f), IronFaunaPalette.PitAmberLamp, false, true);
                     var l = new GameObject("SodiumLamp").AddComponent<Light>();
                     l.transform.SetParent(g, false);
                     l.transform.localPosition = lampP - p0.normalized * 0.6f;
                     l.type = LightType.Point;
                     l.color = IronFaunaPalette.PitAmberLamp;
-                    l.range = 11f;
-                    l.intensity = 2.6f;
+                    l.range = 14f;
+                    l.intensity = 3.2f;
                     l.shadows = LightShadows.None;
                     _lights.Add(l);
                     if (i == 3) _flicker = l;
                 }
                 // overhead pipes
-                Box(g, "Pipe", mid * 0.97f + Vector3.up * 8.6f, new Vector3((p1 - p0).magnitude, 0.28f, 0.28f), IronFaunaPalette.SteelDark, false, false, r);
+                Box(g, "Pipe", mid * 0.97f + Vector3.up * 12.2f, new Vector3((p1 - p0).magnitude, 0.28f, 0.28f), IronFaunaPalette.SteelDark, false, false, r);
             }
             var ceiling = Box(g, "Ceiling", new Vector3(0f, height + 0.2f, 0f), new Vector3(WallRadius * 2.2f, 0.4f, WallRadius * 2.2f), IronFaunaPalette.PitFog, false);
             Matte(ceiling, IronFaunaPalette.PitFog);
@@ -421,7 +480,7 @@ namespace IronFauna.Menu.Lobby
         private void BuildTruss()
         {
             var g = Group("LightRig");
-            const float y = 8.4f;
+            const float y = 11.8f;
             float s = RingHalf + 0.6f;
             for (int k = 0; k < 4; k++)
             {
@@ -451,10 +510,11 @@ namespace IronFauna.Menu.Lobby
                 l.color = IronFaunaPalette.PitSpot;
                 l.spotAngle = 62f;
                 l.innerSpotAngle = 34f;
-                l.range = 22f;
-                l.intensity = c < 2 ? 26f : 18f;
+                l.range = 28f;
+                l.intensity = c < 2 ? 42f : 28f;
                 l.shadows = c == 0 ? LightShadows.Soft : LightShadows.None;
                 _lights.Add(l);
+                _fightSpots.Add((l, l.transform.localRotation, l.spotAngle, l.intensity));
             }
             // (no extra fill light: URP lights a renderer with 4 additional lights by default, the spots use them all;
             // the pit's trilight ambient keeps the robots' backs from going fully black)
@@ -464,6 +524,7 @@ namespace IronFauna.Menu.Lobby
         private void BuildScoreboard(Transform g, float y)
         {
             var board = new GameObject("Scoreboard").transform;
+            _scoreboardGo = board.gameObject;
             board.SetParent(g, false);
             board.localPosition = new Vector3(0f, y, 0f);
             var cube = Box(board, "Housing", Vector3.zero, new Vector3(3.6f, 1.6f, 3.6f), IronFaunaPalette.SteelBlack, false);

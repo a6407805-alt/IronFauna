@@ -25,6 +25,12 @@ namespace IronFauna.Pilots
         public List<string> chips = new List<string>();                // owned black-market chips (ids)
         public List<string> disabledChips = new List<string>();        // owned chips currently toggled off
         public List<string> unlockedComponents = new List<string>();   // "s:<set>" for full set, or "<slot>:<set>" for single part
+        public const int CurrentProgressionEpoch = 3;                     // bump resets all pilots to Lv 0, 0 SCRAP, bare endoskeleton
+        public int progressionEpoch;
+        public float[] slotDurability = new float[MechLoadout.SlotCount]; // 0..100% condition per slot (repairs cost SCRAP)
+        public bool durabilityInitialized;                                // distinguishes old JSON saves (0-filled) from real wear
+        public List<PartInstance> partInventory = new List<PartInstance>(); // procedurally rolled Common-Legendary parts
+        public string[] equippedPartIds = new string[MechLoadout.SlotCount]; // optional PartInstance UID per slot
         // Ringside coach (the pilot standing at the corner in the title-screen pit) and their crew tag
         public string clan = "";        // team / clan tag shown as <TAG> on the party card and coach nameplate (max 6)
         public int coachSuit;           // IronFaunaPalette.CoachSuits index
@@ -43,30 +49,95 @@ namespace IronFauna.Pilots
 
         public bool IsChipActive(string id) => chips != null && chips.Contains(id) && (disabledChips == null || !disabledChips.Contains(id));
 
+        public bool IsPartEquipped(string uid)
+        {
+            if (string.IsNullOrEmpty(uid) || equippedPartIds == null) return false;
+            for (int i = 0; i < equippedPartIds.Length; i++) if (equippedPartIds[i] == uid) return true;
+            return false;
+        }
+
+        public void UnequipIfMatches(string uid)
+        {
+            if (string.IsNullOrEmpty(uid) || equippedPartIds == null) return;
+            for (int i = 0; i < equippedPartIds.Length; i++)
+            {
+                if (equippedPartIds[i] == uid) equippedPartIds[i] = "";
+            }
+        }
+
+        public void AddInventoryPart(PartInstance inst, bool equipImmediately)
+        {
+            if (inst == null) return;
+            EnsureSize();
+            partInventory.Add(inst);
+            string compKey = $"{(int)inst.slot}:{(int)inst.set}";
+            if (!unlockedComponents.Contains(compKey)) unlockedComponents.Add(compKey);
+            if (equipImmediately && loadout != null)
+            {
+                loadout.Set(inst.slot, inst.set);
+                equippedPartIds[(int)inst.slot] = inst.uid;
+                slotDurability[(int)inst.slot] = inst.durability;
+            }
+        }
+
         public void EnsureSize()
         {
+            // One-time progression reset: everyone starts at Level 0, 0 SCRAP, bare Endoskeleton!
+            if (progressionEpoch < CurrentProgressionEpoch)
+            {
+                progressionEpoch = CurrentProgressionEpoch;
+                xp = 0;
+                matches = 0;
+                wins = 0;
+                knockouts = 0;
+                scrap = 0;
+                upgrades = new int[PilotUpgrades.TrackCount];
+                chips = new List<string>();
+                disabledChips = new List<string>();
+                unlockedComponents = new List<string>();
+                partInventory = new List<PartInstance>();
+                equippedPartIds = new string[MechLoadout.SlotCount];
+                loadout = MechLoadout.CreateWireframeStarter();
+                slotDurability = new float[MechLoadout.SlotCount];
+                for (int i = 0; i < slotDurability.Length; i++) slotDurability[i] = 100f;
+                durabilityInitialized = true;
+            }
+
             if (upgrades == null || upgrades.Length != PilotUpgrades.TrackCount)
             {
                 var n = new int[PilotUpgrades.TrackCount];
                 if (upgrades != null) Array.Copy(upgrades, n, Mathf.Min(upgrades.Length, n.Length));
                 upgrades = n;
             }
+            if (!durabilityInitialized || slotDurability == null || slotDurability.Length != MechLoadout.SlotCount)
+            {
+                var d = new float[MechLoadout.SlotCount];
+                for (int i = 0; i < d.Length; i++) d[i] = 100f;
+                if (durabilityInitialized && slotDurability != null)
+                    Array.Copy(slotDurability, d, Mathf.Min(slotDurability.Length, d.Length));
+                slotDurability = d;
+                durabilityInitialized = true;
+            }
+            if (equippedPartIds == null || equippedPartIds.Length != MechLoadout.SlotCount)
+            {
+                var e = new string[MechLoadout.SlotCount];
+                if (equippedPartIds != null) Array.Copy(equippedPartIds, e, Mathf.Min(equippedPartIds.Length, e.Length));
+                equippedPartIds = e;
+            }
+            if (partInventory == null) partInventory = new List<PartInstance>();
             if (chips == null) chips = new List<string>();
             if (disabledChips == null) disabledChips = new List<string>();
             if (unlockedComponents == null) unlockedComponents = new List<string>();
-            if (loadout == null) loadout = MechLoadout.Default();
+            if (loadout == null) loadout = MechLoadout.CreateWireframeStarter();
             loadout.legPose = LegPosePreset.Pose1_HumanLeg;
 
-            // Ensure starter shell sets (0..3) and whatever this pilot currently wears are unlocked.
-            for (int s = 0; s < 4; s++)
-            {
-                string key = "s:" + s;
-                if (!unlockedComponents.Contains(key)) unlockedComponents.Add(key);
-            }
+            // Keep any currently worn non-empty armor pieces unlocked (wireframe empty slots stay empty until bought!)
             for (int slot = 0; slot < MechLoadout.SlotCount; slot++)
             {
-                int set = (int)loadout.Get((ClamshellSlot)slot);
-                if (!PilotUpgrades.IsComponentUnlocked(this, (ClamshellSlot)slot, (ClamshellSetArchetype)set))
+                var sl = (ClamshellSlot)slot;
+                if (loadout.IsSlotEmpty(sl)) continue;
+                int set = (int)loadout.Get(sl);
+                if (!PilotUpgrades.IsComponentUnlocked(this, sl, (ClamshellSetArchetype)set))
                 {
                     unlockedComponents.Add($"{slot}:{set}");
                 }
@@ -111,9 +182,15 @@ namespace IronFauna.Pilots
             }
             if (_roster == null || _roster.pilots == null || _roster.pilots.Count == 0)
             {
-                // first run: the existing saved garage robot becomes PILOT 1
+                // first run: new pilot starts at Level 0, 0 SCRAP, bare Endoskeleton
                 _roster = new PilotRoster();
-                var first = new PilotProfile { name = "PILOT 1", loadout = MechLoadoutStore.Load() };
+                var first = new PilotProfile
+                {
+                    name = "PILOT 1",
+                    loadout = MechLoadout.CreateWireframeStarter(),
+                    scrap = 0,
+                    progressionEpoch = PilotProfile.CurrentProgressionEpoch,
+                };
                 _roster.pilots.Add(first);
             }
             if (_roster.slotPilot == null || _roster.slotPilot.Length != 4) _roster.slotPilot = new[] { 0, 1, 2, 3 };
@@ -171,7 +248,14 @@ namespace IronFauna.Pilots
         {
             if (Count >= MaxPilots) return null;
             int n = Count + 1;
-            var p = new PilotProfile { name = $"PILOT {n}", loadout = MechLoadout.CreatePreset((n * 3) % MechLoadout.PresetCount, out _, out _) };
+            // New fighters start at Level 0, 0 SCRAP, bare Endoskeleton!
+            var p = new PilotProfile
+            {
+                name = $"PILOT {n}",
+                loadout = MechLoadout.CreateWireframeStarter(),
+                scrap = 0,
+                progressionEpoch = PilotProfile.CurrentProgressionEpoch,
+            };
             p.EnsureSize();
             Roster.pilots.Add(p);
             Save();
@@ -234,11 +318,11 @@ namespace IronFauna.Pilots
             return null;
         }
 
-        // ---------------------------------------------------------------- Shell Shop
+        // ---------------------------------------------------------------- Shell Shop (Nothing is free!)
         public static bool IsComponentUnlocked(PilotProfile p, ClamshellSlot slot, ClamshellSetArchetype set)
         {
-            if (p == null) return (int)set < 4;
-            if (p.unlockedComponents == null) return (int)set < 4;
+            if (p == null) return false;
+            if (p.unlockedComponents == null) return false;
             int s = (int)set;
             if (p.unlockedComponents.Contains("s:" + s)) return true;
             return p.unlockedComponents.Contains($"{(int)slot}:{s}");
@@ -246,7 +330,7 @@ namespace IronFauna.Pilots
 
         public static bool IsSetFullyUnlocked(PilotProfile p, ClamshellSetArchetype set)
         {
-            if (p == null) return (int)set < 4;
+            if (p == null) return false;
             if (p.unlockedComponents != null && p.unlockedComponents.Contains("s:" + (int)set)) return true;
             for (int i = 0; i < MechLoadout.SlotCount; i++)
             {
@@ -257,8 +341,31 @@ namespace IronFauna.Pilots
 
         public static int ComponentCost(ClamshellSlot slot, ClamshellSetArchetype set)
         {
-            var stats = ClamshellCatalog.Stats(set);
+            var stats = ClamshellCatalog.StatsForPart(slot, set);
             return Mathf.Max(40, stats.cost * MechLoadout.SlotMultiplicity(slot));
+        }
+
+        public static int ComponentRequiredLevel(ClamshellSlot slot, ClamshellSetArchetype set)
+        {
+            return ClamshellCatalog.RequiredLevel(slot, set);
+        }
+
+        public static bool MeetsLevelForComponent(PilotProfile p, ClamshellSlot slot, ClamshellSetArchetype set)
+        {
+            int lv = p != null ? p.Level : 0;
+            return lv >= ComponentRequiredLevel(slot, set);
+        }
+
+        public static bool CanBuyComponent(PilotProfile p, ClamshellSlot slot, ClamshellSetArchetype set, out string reason)
+        {
+            if (p == null) { reason = "NO PILOT"; return false; }
+            if (IsComponentUnlocked(p, slot, set)) { reason = "OWNED"; return true; }
+            int reqLv = ComponentRequiredLevel(slot, set);
+            if (p.Level < reqLv) { reason = $"LOCKED LV {reqLv}"; return false; }
+            int cost = ComponentCost(slot, set);
+            if (p.scrap < cost) { reason = $"NEED {cost} CR"; return false; }
+            reason = $"BUY {cost} CR";
+            return true;
         }
 
         public static int SetBundleCost(PilotProfile p, ClamshellSetArchetype set)
@@ -277,10 +384,12 @@ namespace IronFauna.Pilots
             if (p == null) return false;
             p.EnsureSize();
             if (IsComponentUnlocked(p, slot, set)) return true;
+            if (!MeetsLevelForComponent(p, slot, set)) return false;
             int cost = ComponentCost(slot, set);
             if (p.scrap < cost) return false;
             p.scrap -= cost;
-            p.unlockedComponents.Add($"{(int)slot}:{(int)set}");
+            var rolled = PartGenerator.RollPart(slot, set, ClamshellCatalog.RarityForPart(slot, set));
+            p.AddInventoryPart(rolled, equipImmediately: false);
             PilotStore.Save();
             return true;
         }
@@ -309,12 +418,12 @@ namespace IronFauna.Pilots
             return true;
         }
 
-        // ---------------------------------------------------------------- XP & levels
-        /// <summary>XP needed to reach a level (level 1 = 0 XP): 250, 600, 1050, 1600 ...</summary>
-        public static int XpForLevel(int level) => level <= 1 ? 0 : 50 * (level - 1) * (level + 3);
+        // ---------------------------------------------------------------- XP & levels (Level 0 start!)
+        /// <summary>XP needed to reach a level (Level 0 = 0 XP, Level 1 = 250, Level 2 = 600 ...)</summary>
+        public static int XpForLevel(int level) => level <= 0 ? 0 : 50 * level * (level + 4);
         public static int LevelForXp(int xp)
         {
-            int l = 1;
+            int l = 0;
             while (l < 50 && xp >= XpForLevel(l + 1)) l++;
             return l;
         }
@@ -396,6 +505,12 @@ namespace IronFauna.Pilots
                 limb *= c.limbToughness; knockback *= c.knockback;
                 hyper |= c.hyperArmor; noParry |= c.disableParry; vamp |= c.vampOnTear;
             }
+            // Apply battle-wear integrity penalty (<75% = -15% stats, <30% = -35% stats)
+            float condMult = MechConditionManager.StatMultiplierForIntegrity(MechConditionManager.GetOverallIntegrity(p));
+            hull *= condMult;
+            dmg *= condMult;
+            speed *= Mathf.Lerp(1f, condMult, 0.5f);
+
             r.maxHealth = Mathf.Max(40f, Mathf.Round(r.maxHealth * hull));
             r.health = r.maxHealth;
             r.poiseMax *= poise;
@@ -418,8 +533,7 @@ namespace IronFauna.Pilots
         }
 
         /// <summary>
-        /// End-of-match pay-out for one pilot: SCRAP and XP for damage dealt, knockouts and a win.
-        /// Chips never burn out on RNG — their trade-offs are baked into their combat stats.
+        /// End-of-match pay-out for one pilot: SCRAP, XP, battle wear (repairs cost SCRAP), and salvaged part loot!
         /// </summary>
         public static string AwardMatch(PilotProfile p, float damageDealt, int kos, bool won)
         {
@@ -432,7 +546,19 @@ namespace IronFauna.Pilots
             p.matches++;
             if (won) p.wins++;
             p.knockouts += kos;
-            string line = $"{p.name}: +{pay} SCRAP";
+            // Apply real battle wear to armor parts (nothing is free, including repairs!)
+            MechConditionManager.ApplyMatchWear(p, won ? 14f : 24f);
+            // Rotate the Black Market stock after every played round!
+            BlackMarketManager.OnRoundPlayed();
+            // Roll a salvaged loot part on victory or KO!
+            string lootNote = "";
+            if (won || kos > 0)
+            {
+                var drop = PartGenerator.RollMysteryCrate(blackMarketCrate: false);
+                p.AddInventoryPart(drop, equipImmediately: false);
+                lootNote = $"  //  LOOT: [{ClamshellCatalog.RarityLabel(drop.rarity)}] {ClamshellCatalog.PartName(drop.slot, drop.set).ToUpperInvariant()}";
+            }
+            string line = $"{p.name}: +{pay} SCRAP{lootNote}";
             if (p.Level > before) line += $"  //  LEVEL {p.Level}!";
             PilotStore.Save();
             return line;

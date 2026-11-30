@@ -90,6 +90,57 @@ namespace IronFauna.Menu.Lobby
         }
 
         private bool _shutdown;
+        private bool _garagePaused;
+
+        /// <summary>Temporarily hides the sparring robots (both ghost & ragdoll) and remote coaches while the player's Garage mech stands under the center ring spotlights — keeping YOUR Coach standing right beside the mech on deck with their tablet!</summary>
+        public void SetGaragePause(bool paused)
+        {
+            if (_garagePaused == paused) return;
+            _garagePaused = paused;
+            foreach (var f in Fighters)
+            {
+                if (f == null || f.ai == null) continue;
+                f.ai.gameObject.SetActive(!paused);
+                if (f.ai.BodyGo != null) f.ai.BodyGo.SetActive(!paused);
+            }
+            ApplyCoachShopPlacement();
+            if (!paused && _party != null && _party.IsHost && Fighters.Count == 0)
+            {
+                BeginReboot();
+            }
+        }
+
+        private void ApplyCoachShopPlacement()
+        {
+            int localId = _party != null ? _party.LocalId : 0;
+            for (int i = 0; i < _coaches.Count; i++)
+            {
+                var c = _coaches[i];
+                if (c == null) continue;
+                if (_garagePaused)
+                {
+                    bool isLocal = c.memberId == localId || (i == 0 && _coaches.Count == 1);
+                    c.gameObject.SetActive(isLocal);
+                    if (isLocal)
+                    {
+                        c.transform.localPosition = new Vector3(1.75f, LobbyPitArena.DeckTop, -0.45f);
+                        c.transform.localRotation = Quaternion.Euler(0f, -118f, 0f);
+                        c.SetBaseMood(RingsideCoach.Mood.Tablet);
+                        c.lookAt = null;
+                        if (c.Plate != null) c.Plate.gameObject.SetActive(false);
+                    }
+                }
+                else
+                {
+                    c.gameObject.SetActive(true);
+                    LobbyPitArena.CoachSpot(i, out Vector3 pos, out float yaw, out _);
+                    c.transform.localPosition = pos;
+                    c.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
+                    c.SetBaseMood(CurrentPhase == Phase.Fight ? RingsideCoach.Mood.Lean : RingsideCoach.Mood.Tablet);
+                    if (c.Plate != null) c.Plate.gameObject.SetActive(true);
+                }
+            }
+        }
 
         /// <summary>A fight is about to build its arena: drop the robots and give the physics step back now.</summary>
         public void Shutdown()
@@ -117,6 +168,16 @@ namespace IronFauna.Menu.Lobby
         // ------------------------------------------------------------------ loop
         private void Update()
         {
+            if (_garagePaused)
+            {
+                if (_rosterDirty)
+                {
+                    _rosterDirty = false;
+                    string key = RosterKey();
+                    if (key != _rosterKey) { _rosterKey = key; RebuildCoaches(); ApplyCoachShopPlacement(); }
+                }
+                return;
+            }
             float dt = Time.deltaTime;
             bool host = _party.IsHost;
             if (host != _wasHost || _party.BookEpoch != _epoch)

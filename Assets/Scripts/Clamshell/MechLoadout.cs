@@ -12,6 +12,7 @@ namespace IronFauna.Clamshell
     public class MechLoadout
     {
         public const int SlotCount = 18; // matches ClamshellSlot
+        public const int EmptySlot = -1; // unequipped -> glowing holographic wireframe silhouette
 
         public LegPosePreset legPose = LegPosePreset.Pose1_HumanLeg;
         public int paintScheme;
@@ -25,10 +26,32 @@ namespace IronFauna.Clamshell
 
         public static bool IsFrontSlot(ClamshellSlot slot) => ((int)slot & 1) == 0;
 
+        public bool IsSlotEmpty(ClamshellSlot slot)
+        {
+            EnsureSize();
+            return slotSets[(int)slot] == EmptySlot;
+        }
+
+        public void SetEmpty(ClamshellSlot slot)
+        {
+            EnsureSize();
+            slotSets[(int)slot] = EmptySlot;
+        }
+
+        public int FilledSlotCount()
+        {
+            EnsureSize();
+            int n = 0;
+            for (int i = 0; i < SlotCount; i++) if (slotSets[i] != EmptySlot) n++;
+            return n;
+        }
+
         public ClamshellSetArchetype Get(ClamshellSlot slot)
         {
             EnsureSize();
-            return (ClamshellSetArchetype)Mathf.Clamp(slotSets[(int)slot], 0, ClamshellCatalog.SetCount - 1);
+            int raw = slotSets[(int)slot];
+            if (raw < 0) return ClamshellSetArchetype.Set01_Ironclad;
+            return (ClamshellSetArchetype)Mathf.Clamp(raw, 0, ClamshellCatalog.SetCount - 1);
         }
 
         public void Set(ClamshellSlot slot, ClamshellSetArchetype set)
@@ -107,8 +130,9 @@ namespace IronFauna.Clamshell
             for (int i = 0; i < SlotCount; i++)
             {
                 var slot = (ClamshellSlot)i;
+                if (IsSlotEmpty(slot)) continue;
                 int copies = SlotMultiplicity(slot);
-                var s = ClamshellCatalog.Stats(Get(slot));
+                var s = ClamshellCatalog.StatsForPart(slot, Get(slot));
                 for (int c = 0; c < copies; c++) total += s;
             }
 
@@ -129,6 +153,14 @@ namespace IronFauna.Clamshell
         {
             var l = new MechLoadout();
             for (int i = 0; i < SlotCount; i++) l.slotSets[i] = (int)ClamshellSetArchetype.Set01_Ironclad;
+            return l;
+        }
+
+        /// <summary>Bare glowing wireframe endoskeleton starter: build your fighter piece by piece!</summary>
+        public static MechLoadout CreateWireframeStarter()
+        {
+            var l = new MechLoadout();
+            for (int i = 0; i < SlotCount; i++) l.slotSets[i] = EmptySlot;
             return l;
         }
 

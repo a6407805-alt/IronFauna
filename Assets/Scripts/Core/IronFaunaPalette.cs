@@ -26,6 +26,23 @@ namespace IronFauna.Core
         public static readonly Color OrangeJointCore   = new Color32(0xFF, 0x7A, 0x1A, 0xFF); // #FF7A1A Exposed rotary joint core glow
         public static readonly Color CyanEnergy        = new Color32(0x24, 0xE5, 0xFF, 0xFF); // #24E5FF Sensor optics, radiators & hard-light
         public static readonly Color CopperCoil        = new Color32(0xC8, 0x6D, 0x3B, 0xFF); // #C86D3B Voltaic induction coils
+        public static readonly Color GoldTrim          = new Color32(0xF5, 0xC0, 0x2E, 0xFF); // #F5C02E Legendary gilded plating & crowns
+        public static readonly Color PlasmaFlame       = new Color32(0xFF, 0x45, 0x12, 0xFF); // #FF4512 Inferno furnace core & embers
+        public static readonly Color AcidVenom         = new Color32(0x39, 0xF5, 0x42, 0xFF); // #39F542 Venom bio-acid vials & fumes
+        public static readonly Color FrostCrystal      = new Color32(0x74, 0xEA, 0xFF, 0xFF); // #74EAFF Cryo prisms & subzero mist
+        public static readonly Color VoidEnergy        = new Color32(0xA6, 0x38, 0xFF, 0xFF); // #A638FF Wraith / Voidwalker rift energy
+        public static readonly Color WireframeHolo     = new Color32(0x30, 0xD8, 0xFF, 0xFF); // #30D8FF Empty-slot holographic wireframe
+
+        // Loot Rarity Tiers (8 Tiers: Common White -> Mythic Solar)
+        public static readonly Color RarityCommon      = new Color32(0xE2, 0xE6, 0xEC, 0xFF); // #E2E6EC Tier 0: Common (White, Lv 1)
+        public static readonly Color RarityUncommon    = new Color32(0x36, 0xD9, 0x6E, 0xFF); // #36D96E Tier 1: Uncommon (Green, Lv 1)
+        public static readonly Color RarityRare        = new Color32(0x3B, 0x9E, 0xFF, 0xFF); // #3B9EFF Tier 2: Rare (Blue, Lv 1)
+        public static readonly Color RaritySuperior    = new Color32(0x22, 0xF0, 0xC8, 0xFF); // #22F0C8 Tier 3: Superior (Teal, Lv 3)
+        public static readonly Color RarityEpic        = new Color32(0xB8, 0x4E, 0xFF, 0xFF); // #B84EFF Tier 4: Epic (Purple, Lv 5)
+        public static readonly Color RarityExotic      = new Color32(0xFF, 0x3E, 0x9A, 0xFF); // #FF3E9A Tier 5: Exotic (Magenta, Lv 8)
+        public static readonly Color RarityLegendary   = new Color32(0xFF, 0xC8, 0x24, 0xFF); // #FFC824 Tier 6: Legendary (Gold, Lv 12)
+        public static readonly Color RarityMythic      = new Color32(0xFF, 0x52, 0x26, 0xFF); // #FF5226 Tier 7: Mythic (Solar Crimson, Lv 18)
+        public static readonly Color ContrabandRed     = new Color32(0xFF, 0x2E, 0x4C, 0xFF); // #FF2E4C Black Market contraband accent
 
         // Lighting Story
         public static readonly Color KeyLightWarm      = new Color32(0xFF, 0xF0, 0xD6, 0xFF); // #FFF0D6 Warm industrial directional key

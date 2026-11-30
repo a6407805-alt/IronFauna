@@ -31,6 +31,36 @@ namespace IronFauna.Clamshell
         HeadBack
     }
 
+    public enum PartRarity
+    {
+        Common = 0,     // White         — Lv 1
+        Uncommon = 1,   // Green         — Lv 1
+        Rare = 2,       // Blue          — Lv 1 (Max tier buyable at Lv 1)
+        Superior = 3,   // Teal          — Lv 3
+        Epic = 4,       // Purple        — Lv 5
+        Exotic = 5,     // Magenta       — Lv 8
+        Legendary = 6,  // Gold          — Lv 12
+        Mythic = 7      // Solar Crimson — Lv 18
+    }
+
+    public enum PartVfxKind
+    {
+        None = 0,
+        Sparks,         // Mechanical grind / weld sparks (Scrapper, Ripjaw, Driller)
+        SteamVent,      // Pressurized steam puffs (Goliath, Anvil, Titan)
+        BeaconPulse,    // Pulsing industrial hazard beacon (Hazard)
+        JetEmbers,      // Thruster flame & embers (Afterburn, Salvo)
+        ElectricArcs,   // Crackling Tesla lightning arcs (Voltaic, Tempest)
+        FrostMist,      // Drifting subzero cryo mist & snowflakes (Cryo)
+        AcidVapor,      // Bubbling toxic acid spores (Venom)
+        InfernoFlames,  // Rising furnace fire & molten cinders (Inferno)
+        AbyssBubbles,   // Bioluminescent deep-sea bubbles & pressure steam (Kraken)
+        OniWrath,       // Rising crimson demon embers (Oni)
+        SolarHalo,      // Orbiting gilded sun-sparks & golden aura (Pharaoh)
+        SeraphRadiance, // Floating radiant hard-light feathers & halo motes (Seraph, Aegis, Valkyrie)
+        VoidRift        // Swirling dark violet void smoke & glitch shards (Voidwalker, Wraith)
+    }
+
     public enum ClamshellSetArchetype
     {
         Set01_Ironclad,   // Standard flat chamfered plates + off-white stripe / hazard block
@@ -48,7 +78,18 @@ namespace IronFauna.Clamshell
         Set13_Ronin,      // Layered samurai lamellar plates & katana vents
         Set14_Hazard,     // Industrial roll-cage bars & warning beacons
         Set15_Wraith,     // Angular stealth cowls & silent heat pipes
-        Set16_Titan       // Twin dorsal reactor cores & hydraulic siege blocks
+        Set16_Titan,      // Twin dorsal reactor cores & hydraulic siege blocks
+        Set17_Scrapper,   // Welded corrugated scrapyard plates & rebar struts
+        Set18_Driller,    // Rotating quarry auger cones & rock-anchor claws
+        Set19_Cryo,       // Crystalline frost heat-sinks & liquid-nitrogen canisters
+        Set20_Venom,      // Bio-mechanical chitin ribs & pressurized acid vials
+        Set21_Inferno,    // Forged furnace chimneys & molten slag ribcage
+        Set22_Kraken,     // Deep-sea bathysphere domes & hydraulic crab pincers
+        Set23_Oni,        // Demon-fanged tusked mask & studded tetsubo war-plates
+        Set24_Tempest,    // Hurricane turbine shrouds & lightning-rod spires
+        Set25_Pharaoh,    // Gilded royal Nemes crest & radiant solar-disk armor
+        Set26_Seraph,     // Multi-feathered radiant hard-light wings & halo crown
+        Set27_Voidwalker  // Split obsidian monoliths & dimensional singularity rifts
     }
 
     public enum LegPosePreset

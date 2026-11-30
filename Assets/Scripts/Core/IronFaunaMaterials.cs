@@ -14,6 +14,37 @@ namespace IronFauna.Core
         private static readonly Dictionary<string, Material> Cache = new Dictionary<string, Material>();
         private static Material _gridFloor;
         private static Material _studioFloor;
+        private static Material _wireframeHolo;
+
+        /// <summary>Glowing translucent cyan wireframe shader for empty / unequipped mech slots.</summary>
+        public static Material WireframeHolo()
+        {
+            if (_wireframeHolo != null) return _wireframeHolo;
+            Shader sh = Resources.Load<Shader>("Shaders/WireframeHolo") ?? Shader.Find("IronFauna/WireframeHolo");
+            if (sh != null)
+            {
+                _wireframeHolo = new Material(sh) { name = "IF_Mat_WireframeHolo", hideFlags = HideFlags.DontSave };
+                Color c = IronFaunaPalette.WithAlpha(IronFaunaPalette.WireframeHolo, 0.34f);
+                if (_wireframeHolo.HasProperty("_BaseColor")) _wireframeHolo.SetColor("_BaseColor", c);
+                return _wireframeHolo;
+            }
+            // Guaranteed-safe fallback for stripped standalone builds (never passes null to new Material)
+            Shader fb = Shader.Find("Universal Render Pipeline/Unlit")
+                        ?? Shader.Find("Sprites/Default")
+                        ?? LitShader();
+            if (fb != null)
+            {
+                _wireframeHolo = new Material(fb) { name = "IF_Mat_WireframeHoloFallback", hideFlags = HideFlags.DontSave };
+                Color fc = IronFaunaPalette.WithAlpha(IronFaunaPalette.WireframeHolo, 0.32f);
+                if (_wireframeHolo.HasProperty("_BaseColor")) _wireframeHolo.SetColor("_BaseColor", fc);
+                _wireframeHolo.color = fc;
+                if (_wireframeHolo.HasProperty("_Surface")) _wireframeHolo.SetFloat("_Surface", 1f);
+                _wireframeHolo.renderQueue = 3000;
+                return _wireframeHolo;
+            }
+            _wireframeHolo = Get(IronFaunaPalette.WireframeHolo, true, true);
+            return _wireframeHolo;
+        }
 
         /// <summary>
         /// Realistic look (default): physically based metal and coated paint on URP Lit, lit by the hangar studio.

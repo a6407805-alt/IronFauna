@@ -29,8 +29,10 @@ namespace IronFauna.Menu.Lobby
     public static class PartyMsg
     {
         public const byte Roster = 1, PitSetup = 2, PitSnap = 3, PitHit = 4, PitEvent = 5, Book = 6, Payout = 7,
-            Kicked = 8, MatchStart = 9, BackToTitle = 10, Migrate = 11, PromoteYou = 12, BetReply = 13;
-        public const byte UpBet = 1, UpCancelBet = 2, UpNewRoom = 3, UpPitSync = 4;
+            Kicked = 8, MatchStart = 9, BackToTitle = 10, Migrate = 11, PromoteYou = 12, BetReply = 13,
+            TradeSync = 14, TradeDeliver = 15, TradePaid = 16, TradeError = 17;
+        public const byte UpBet = 1, UpCancelBet = 2, UpNewRoom = 3, UpPitSync = 4,
+            UpTradeList = 5, UpTradeCancel = 6, UpTradeBuy = 7;
     }
 
     /// <summary>
@@ -114,6 +116,11 @@ namespace IronFauna.Menu.Lobby
         public event Action<int> MemberLeft;
         /// <summary>Host side: the host is starting a fight (open wagers are refunded).</summary>
         public event Action MatchStarting;
+        /// <summary>Live online multiplayer Squad Trade listings changed.</summary>
+        public event Action SquadTradeChanged;
+
+        /// <summary>Live multiplayer trade listings active across this Squad room.</summary>
+        public readonly List<BazaarListing> SquadTrades = new List<BazaarListing>();
 
         private MechBrawlNet _nextNet;          // promote: the room this PC is opening to take over
         private bool _nextAnnounced;
@@ -170,6 +177,7 @@ namespace IronFauna.Menu.Lobby
         public void LeaveParty(string why = null)
         {
             if (NetLent) return;
+            RefundLocalUnsoldTrades();
             CancelPromote();
             if (Net != null)
             {
@@ -182,6 +190,7 @@ namespace IronFauna.Menu.Lobby
             _rejoinAt = 0f;
             BookEpoch++;
             RebuildRoster();
+            SquadTradeChanged?.Invoke();
             if (!string.IsNullOrEmpty(why)) Say(why, 6f);
         }
 
@@ -370,6 +379,7 @@ namespace IronFauna.Menu.Lobby
             {
                 if (net != Net) return;
                 RebuildRoster();
+                BroadcastSquadTrades(p);
                 Say($"{NameOf(p)} JOINED THE SQUAD");
                 Ping(true);
                 // the host is mid-fight: pull the new friend straight into it (the match rebuilds the round for them)
@@ -379,6 +389,8 @@ namespace IronFauna.Menu.Lobby
             {
                 if (net != Net) return;
                 MemberLeft?.Invoke(p.id);
+                if (IsHost && SquadTrades.RemoveAll(t => t != null && t.sellerMemberId == p.id) > 0)
+                    BroadcastSquadTrades();
                 if (p.id == _pendingPromoteId) _pendingPromoteId = -1;
                 RebuildRoster();
                 Say($"{NameOf(p)} LEFT THE SQUAD");
@@ -460,6 +472,12 @@ namespace IronFauna.Menu.Lobby
                     case PartyMsg.PromoteYou:
                         BeginPromotedHost();
                         break;
+                    case PartyMsg.TradeSync:
+                    case PartyMsg.TradeDeliver:
+                    case PartyMsg.TradePaid:
+                    case PartyMsg.TradeError:
+                        HandleHostTradePacket(sub, rest);
+                        break;
                     default:
                         PartyPacket?.Invoke(sub, rest);
                         break;
@@ -491,6 +509,11 @@ namespace IronFauna.Menu.Lobby
                 _rejoinCode = code;
                 _rejoinAt = Time.unscaledTime + 0.5f;
                 Say($"{who} IS THE NEW HOST - REJOINING...", 6f);
+                return;
+            }
+            if (net == Net && (sub == PartyMsg.UpTradeList || sub == PartyMsg.UpTradeCancel || sub == PartyMsg.UpTradeBuy))
+            {
+                HandleClientTradeRequest(p, sub, rest);
                 return;
             }
             if (net == Net) MemberRequest?.Invoke(p.id, sub, rest);
@@ -667,6 +690,318 @@ namespace IronFauna.Menu.Lobby
             if (p.chips != null) foreach (var c in p.chips) if (p.IsChipActive(c)) chips++;
             score *= 1f + 0.025f * tiers + 0.04f * chips + 0.01f * Mathf.Max(0, p.Level - 1);
             return score;
+        }
+
+        // ------------------------------------------------------------------ multiplayer squad trade
+        public bool ListPartInSquadTrade(PilotProfile seller, PartInstance part, int askPrice)
+        {
+            if (seller == null || part == null || askPrice < 25 || !Online || !Connected) return false;
+            seller.EnsureSize();
+            if (!seller.partInventory.Remove(part)) return false;
+            seller.UnequipIfMatches(part.uid);
+            PilotStore.Save();
+
+            string listingId = Guid.NewGuid().ToString("N").Substring(0, 10);
+            string sName = string.IsNullOrWhiteSpace(seller.name) ? "PILOT" : seller.name.Trim().ToUpperInvariant();
+            if (IsHost)
+            {
+                SquadTrades.Insert(0, new BazaarListing
+                {
+                    listingId = listingId,
+                    sellerMemberId = 0,
+                    sellerName = sName,
+                    askScrap = askPrice,
+                    part = part,
+                });
+                BroadcastSquadTrades();
+                Say($"LISTED {part.DisplayTitle} FOR {askPrice} CR");
+            }
+            else
+            {
+                string partJson = JsonUtility.ToJson(part);
+                SendToHost(PartyMsg.UpTradeList, w =>
+                {
+                    w.Write(listingId);
+                    w.Write(sName);
+                    w.Write(askPrice);
+                    w.Write(partJson);
+                });
+                Say($"POSTING {part.DisplayTitle} TO SQUAD TRADE...");
+            }
+            SquadTradeChanged?.Invoke();
+            return true;
+        }
+
+        public bool CancelSquadTrade(string listingId, PilotProfile localPilot)
+        {
+            if (string.IsNullOrEmpty(listingId) || !Online || !Connected) return false;
+            if (IsHost)
+            {
+                int idx = SquadTrades.FindIndex(t => t != null && t.listingId == listingId && t.sellerMemberId == 0);
+                if (idx < 0) return false;
+                var item = SquadTrades[idx];
+                SquadTrades.RemoveAt(idx);
+                if (localPilot != null && item.part != null)
+                {
+                    localPilot.AddInventoryPart(item.part, equipImmediately: false);
+                    PilotStore.Save();
+                }
+                BroadcastSquadTrades();
+                Say("LISTING CANCELLED — PART RETURNED TO LOCKER");
+                return true;
+            }
+            SendToHost(PartyMsg.UpTradeCancel, w => w.Write(listingId));
+            return true;
+        }
+
+        public bool BuySquadTrade(string listingId, PilotProfile buyer)
+        {
+            if (string.IsNullOrEmpty(listingId) || buyer == null || !Online || !Connected) return false;
+            var found = SquadTrades.Find(t => t != null && t.listingId == listingId);
+            if (found == null || found.part == null) return false;
+            if (found.sellerMemberId == LocalId) return CancelSquadTrade(listingId, buyer);
+
+            int reqLv = ClamshellCatalog.RequiredLevel(found.part.rarity);
+            if (buyer.Level < reqLv) { Say($"LOCKED — REQUIRES LEVEL {reqLv}"); return false; }
+            if (buyer.scrap < found.askScrap) { Say($"NEED {found.askScrap} SCRAP"); return false; }
+
+            if (IsHost)
+            {
+                buyer.EnsureSize();
+                buyer.scrap -= found.askScrap;
+                buyer.AddInventoryPart(found.part, equipImmediately: false);
+                SquadTrades.Remove(found);
+                PilotStore.Save();
+                if (found.sellerMemberId > 0)
+                {
+                    string bName = buyer.name ?? "HOST";
+                    string title = found.part.DisplayTitle;
+                    int paid = found.askScrap;
+                    SendToMember(found.sellerMemberId, PartyMsg.TradePaid, w =>
+                    {
+                        w.Write(paid);
+                        w.Write(bName);
+                        w.Write(title);
+                    });
+                }
+                BroadcastSquadTrades();
+                Say($"BOUGHT {found.part.DisplayTitle} FROM {found.sellerName}!");
+                return true;
+            }
+            else
+            {
+                string bName = string.IsNullOrWhiteSpace(buyer.name) ? "PILOT" : buyer.name.Trim().ToUpperInvariant();
+                SendToHost(PartyMsg.UpTradeBuy, w =>
+                {
+                    w.Write(listingId);
+                    w.Write(bName);
+                    w.Write(buyer.Level);
+                    w.Write(buyer.scrap);
+                });
+                return true;
+            }
+        }
+
+        private void RefundLocalUnsoldTrades()
+        {
+            var local = PilotStore.GaragePilot ?? PilotStore.ForSlot(0);
+            int myId = LocalId;
+            if (local != null)
+            {
+                bool returned = false;
+                foreach (var t in SquadTrades)
+                {
+                    if (t != null && t.part != null && t.sellerMemberId == myId)
+                    {
+                        local.AddInventoryPart(t.part, equipImmediately: false);
+                        returned = true;
+                    }
+                }
+                if (returned) PilotStore.Save();
+            }
+            SquadTrades.Clear();
+        }
+
+        private void BroadcastSquadTrades(MechBrawlNet.RemotePlayer onlyTo = null)
+        {
+            if (!IsHost || !Connected) { SquadTradeChanged?.Invoke(); return; }
+            var ledger = new BazaarLedger { listings = new List<BazaarListing>(SquadTrades) };
+            string json = JsonUtility.ToJson(ledger);
+            if (onlyTo != null)
+                Net.SendTo(onlyTo, MechBrawlNet.PParty, w => { w.Write(PartyMsg.TradeSync); w.Write(json); }, true);
+            else if (Net.Players.Count > 0)
+                Net.SendToAll(MechBrawlNet.PParty, w => { w.Write(PartyMsg.TradeSync); w.Write(json); }, true);
+            SquadTradeChanged?.Invoke();
+        }
+
+        private void HandleHostTradePacket(byte sub, byte[] rest)
+        {
+            using (var r = new BinaryReader(new MemoryStream(rest)))
+            {
+                switch (sub)
+                {
+                    case PartyMsg.TradeSync:
+                        string json = r.ReadString();
+                        SquadTrades.Clear();
+                        if (!string.IsNullOrEmpty(json))
+                        {
+                            try
+                            {
+                                var ledger = JsonUtility.FromJson<BazaarLedger>(json);
+                                if (ledger != null && ledger.listings != null) SquadTrades.AddRange(ledger.listings);
+                            }
+                            catch (ArgumentException) { }
+                        }
+                        SquadTradeChanged?.Invoke();
+                        break;
+
+                    case PartyMsg.TradeDeliver:
+                        int cost = r.ReadInt32();
+                        bool isRefund = r.ReadBoolean();
+                        string partJson = r.ReadString();
+                        var p = PilotStore.GaragePilot ?? PilotStore.ForSlot(0);
+                        if (p != null && !string.IsNullOrEmpty(partJson))
+                        {
+                            try
+                            {
+                                var part = JsonUtility.FromJson<PartInstance>(partJson);
+                                if (part != null)
+                                {
+                                    p.EnsureSize();
+                                    if (!isRefund && cost > 0) p.scrap = Mathf.Max(0, p.scrap - cost);
+                                    p.AddInventoryPart(part, equipImmediately: false);
+                                    PilotStore.Save();
+                                    Say(isRefund ? $"RETURNED: {part.DisplayTitle}" : $"TRADE COMPLETE: {part.DisplayTitle}!");
+                                }
+                            }
+                            catch (ArgumentException) { }
+                        }
+                        SquadTradeChanged?.Invoke();
+                        break;
+
+                    case PartyMsg.TradePaid:
+                        int paid = r.ReadInt32();
+                        string buyerName = r.ReadString();
+                        string itemTitle = r.ReadString();
+                        var seller = PilotStore.GaragePilot ?? PilotStore.ForSlot(0);
+                        if (seller != null && paid > 0)
+                        {
+                            seller.scrap += paid;
+                            PilotStore.Save();
+                            Say($"{buyerName} BOUGHT {itemTitle} (+{paid} CR)!", 5f);
+                        }
+                        SquadTradeChanged?.Invoke();
+                        break;
+
+                    case PartyMsg.TradeError:
+                        Say(r.ReadString(), 4f);
+                        break;
+                }
+            }
+        }
+
+        private void HandleClientTradeRequest(MechBrawlNet.RemotePlayer p, byte sub, byte[] rest)
+        {
+            if (!IsHost || p == null) return;
+            using (var r = new BinaryReader(new MemoryStream(rest)))
+            {
+                switch (sub)
+                {
+                    case PartyMsg.UpTradeList:
+                        string id = r.ReadString();
+                        string sellerName = r.ReadString();
+                        int ask = r.ReadInt32();
+                        string pJson = r.ReadString();
+                        PartInstance part = null;
+                        try { part = JsonUtility.FromJson<PartInstance>(pJson); } catch (ArgumentException) { }
+                        if (part != null && ask >= 25)
+                        {
+                            SquadTrades.Insert(0, new BazaarListing
+                            {
+                                listingId = id,
+                                sellerMemberId = p.id,
+                                sellerName = string.IsNullOrWhiteSpace(sellerName) ? NameOf(p) : sellerName,
+                                askScrap = ask,
+                                part = part,
+                            });
+                            BroadcastSquadTrades();
+                            Say($"{sellerName} LISTED {part.DisplayTitle} ({ask} CR)");
+                        }
+                        break;
+
+                    case PartyMsg.UpTradeCancel:
+                        string cid = r.ReadString();
+                        int idx = SquadTrades.FindIndex(t => t != null && t.listingId == cid && t.sellerMemberId == p.id);
+                        if (idx >= 0)
+                        {
+                            var removed = SquadTrades[idx];
+                            SquadTrades.RemoveAt(idx);
+                            string retJson = JsonUtility.ToJson(removed.part);
+                            Net.SendTo(p, MechBrawlNet.PParty, w =>
+                            {
+                                w.Write(PartyMsg.TradeDeliver);
+                                w.Write(0);
+                                w.Write(true);
+                                w.Write(retJson);
+                            }, true);
+                            BroadcastSquadTrades();
+                        }
+                        break;
+
+                    case PartyMsg.UpTradeBuy:
+                        string bid = r.ReadString();
+                        string bName = r.ReadString();
+                        int bLevel = r.ReadInt32();
+                        int bScrap = r.ReadInt32();
+                        int bIdx = SquadTrades.FindIndex(t => t != null && t.listingId == bid);
+                        if (bIdx < 0)
+                        {
+                            Net.SendTo(p, MechBrawlNet.PParty, w => { w.Write(PartyMsg.TradeError); w.Write("PART ALREADY SOLD"); }, true);
+                            return;
+                        }
+                        var listing = SquadTrades[bIdx];
+                        if (listing.sellerMemberId == p.id) return;
+                        int reqLv = ClamshellCatalog.RequiredLevel(listing.part.rarity);
+                        if (bLevel < reqLv || bScrap < listing.askScrap)
+                        {
+                            Net.SendTo(p, MechBrawlNet.PParty, w => { w.Write(PartyMsg.TradeError); w.Write(bLevel < reqLv ? $"REQUIRES LEVEL {reqLv}" : "NOT ENOUGH SCRAP"); }, true);
+                            return;
+                        }
+                        SquadTrades.RemoveAt(bIdx);
+                        string soldJson = JsonUtility.ToJson(listing.part);
+                        Net.SendTo(p, MechBrawlNet.PParty, w =>
+                        {
+                            w.Write(PartyMsg.TradeDeliver);
+                            w.Write(listing.askScrap);
+                            w.Write(false);
+                            w.Write(soldJson);
+                        }, true);
+
+                        if (listing.sellerMemberId == 0)
+                        {
+                            var hostPilot = PilotStore.GaragePilot ?? PilotStore.ForSlot(0);
+                            if (hostPilot != null)
+                            {
+                                hostPilot.scrap += listing.askScrap;
+                                PilotStore.Save();
+                            }
+                            Say($"{bName} BOUGHT {listing.part.DisplayTitle} (+{listing.askScrap} CR)!", 5f);
+                        }
+                        else
+                        {
+                            int pay = listing.askScrap;
+                            string title = listing.part.DisplayTitle;
+                            SendToMember(listing.sellerMemberId, PartyMsg.TradePaid, w =>
+                            {
+                                w.Write(pay);
+                                w.Write(bName);
+                                w.Write(title);
+                            });
+                        }
+                        BroadcastSquadTrades();
+                        break;
+                }
+            }
         }
     }
 }
