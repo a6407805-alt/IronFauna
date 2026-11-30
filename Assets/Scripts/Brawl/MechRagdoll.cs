@@ -152,6 +152,7 @@ namespace IronFauna.Brawl
             foreach (var s in _segs) CollectArmor(s);
             foreach (var s in _segs) MakeBody(s);
             foreach (var s in _segs) if (s.parent != null) MakeJoint(s, mech);
+            BuildHipGirdle(mech);
 
             // a mech's own parts never collide with each other
             var cols = new List<Collider>();
@@ -365,6 +366,33 @@ namespace IronFauna.Brawl
                 };
             }
             return _mat;
+        }
+
+        /// <summary>
+        /// A solid hip girdle on the pelvis body (owner 2026-11-29: "attach the legs to the hip joint, make it fixed!"):
+        /// the torso skeleton's own hip bar rides on the physical chest, so the legs now hang from a frame that belongs
+        /// to the same rigid pelvis as the thighs - hips and legs can never part, whatever the chest does.
+        /// </summary>
+        private void BuildHipGirdle(MechClamshellBuilder mech)
+        {
+            if (_pelvis == null || _pelvis.phys == null) return;
+            Transform pelvis = _pelvis.phys;
+            var hips = new List<Vector3>();
+            foreach (var l in mech.legRigs) if (l != null && l.thigh != null) hips.Add(pelvis.InverseTransformPoint(l.thigh.position));
+            if (hips.Count < 2) return;
+            Vector3 a = hips[0], b = hips[1];
+            Vector3 mid = (a + b) * 0.5f;
+            float span = Mathf.Abs(b.x - a.x);
+            var root = new GameObject("HipGirdle").transform;
+            root.SetParent(pelvis, false);
+            ClamshellParts.Spawn(root, "GirdleBar", ClamshellMeshFactory.BeveledBox(new Vector3(span + 0.34f, 0.26f, 0.36f), 0.04f),
+                mid + new Vector3(0f, 0.05f, 0f), Quaternion.identity, IronFaunaPalette.GunmetalFrame);
+            ClamshellParts.Spawn(root, "GirdleSpine", ClamshellMeshFactory.BeveledBox(new Vector3(0.34f, 0.44f, 0.30f), 0.04f),
+                mid + new Vector3(0f, 0.36f, 0f), Quaternion.identity, IronFaunaPalette.DarkIron);
+            ClamshellParts.Spawn(root, "GirdleStripe", ClamshellMeshFactory.BeveledBox(new Vector3(span + 0.1f, 0.05f, 0.37f), 0.01f),
+                mid + new Vector3(0f, 0.15f, 0f), Quaternion.identity, IronFaunaPalette.HazardYellow);
+            foreach (var h in hips)
+                ClamshellParts.Spawn(root, "HipHub", ClamshellMeshFactory.Prism(0.19f, 0.34f, 16), h, Quaternion.Euler(0f, 0f, 90f), IronFaunaPalette.DarkIron);
         }
 
         private void MakeJoint(Segment s, MechClamshellBuilder mech)
@@ -597,7 +625,7 @@ namespace IronFauna.Brawl
             if (_torso == null || _torso.rb == null || _torso.target == null || _torso.detached || _grabbedBy != null) return;
             float sinceHit = Time.time - _lastHitT;
             float speed = new Vector2(ghost.Velocity.x, ghost.Velocity.z).magnitude;
-            float maxDev = sinceHit < 0.5f ? 35f : Mathf.Lerp(18f, 7f, Mathf.InverseLerp(2f, 6.5f, speed));
+            float maxDev = sinceHit < 0.5f ? 30f : Mathf.Lerp(8f, 3f, Mathf.InverseLerp(1.5f, 6.5f, speed));
             Quaternion target = _torso.target.rotation;
             float dev = Quaternion.Angle(_torso.rb.rotation, target);
             if (dev <= maxDev) return;
