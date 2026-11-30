@@ -219,6 +219,11 @@ namespace IronFauna.Gameplay
             // faster cadence as speed rises; past walking speed (sprint) the cadence keeps climbing so strides don't over-reach
             float run = speed > walkSpeed ? Mathf.Sqrt(walkSpeed / speed) : 1f;
             float cycle = g.cycleTime * (walking ? Mathf.Lerp(1.12f, 0.86f, speed01) * run : 0.8f);
+            // Feet stay under the hips (owner 2026-11-29: "the legs should not be ahead of the hips"): a planted foot
+            // travels speed x stance time behind the body, so at speed the steps get quicker instead of longer.
+            float legLen = LegLength();
+            if (walking && speed > 0.3f)
+                cycle = Mathf.Min(cycle, Mathf.Max(0.26f, 2f * legLen * MaxStepFraction / (speed * g.duty)));
             if (walking || settling) _phase = Mathf.Repeat(_phase + dt / cycle, 1f);
 
             // ---------------- feet
@@ -298,6 +303,12 @@ namespace IronFauna.Gameplay
                     }
                     else
                     {
+                        // leash: a planted foot never trails (or leads) the hips by more than a short step
+                        Vector3 n0 = NeutralPoint(leg);
+                        Vector3 off = leg.plant - n0;
+                        off.y = 0f;
+                        float leash = legLen * MaxLeashFraction;
+                        if (off.magnitude > leash) leg.plant = GroundPoint(n0 + off.normalized * leash);
                         leg.footPos = leg.plant;
                         leg.footRot = Quaternion.Euler(0f, leg.plantYaw, 0f);
                     }
@@ -365,6 +376,15 @@ namespace IronFauna.Gameplay
             return GroundPoint(transform.TransformPoint(new Vector3(x, 0f, leg.restRootLocal.z)));
         }
 
+        private const float MaxStepFraction = 0.4f;    // furthest a foot lands ahead of its hip, × leg length
+        private const float MaxLeashFraction = 0.55f;  // furthest a planted foot may sit from its hip, × leg length
+
+        private float LegLength()
+        {
+            foreach (var l in _legs) if (l != null && l.rig != null) return l.rig.thighLength + l.rig.calfLength;
+            return 1.6f;
+        }
+
         private Vector3 LandingPoint(LegState leg, Vector3 lead)
         {
             Vector3 hip = leg.rig.root.TransformPoint(leg.rig.hip);
@@ -372,7 +392,7 @@ namespace IronFauna.Gameplay
             // Never aim a step further than the leg can reach with the hips at their lowest.
             float drop = Mathf.Max(0.05f, hip.y - transform.position.y - MechClamshellBuilder.AnkleHeight + maxReachDrop);
             float reach = Mathf.Sqrt(Mathf.Max(0f, legLen * legLen * 0.94f - drop * drop));
-            lead = Vector3.ClampMagnitude(lead, Mathf.Max(0.1f, reach * 0.8f));
+            lead = Vector3.ClampMagnitude(lead, Mathf.Max(0.1f, Mathf.Min(reach * 0.8f, legLen * MaxStepFraction)));
             bool oneLeg = hasLeftLeg != hasRightLeg;
             float x = oneLeg ? leg.restRootLocal.x * 0.35f : leg.restRootLocal.x;
             Vector3 n = transform.TransformPoint(new Vector3(x, 0f, leg.restRootLocal.z));
