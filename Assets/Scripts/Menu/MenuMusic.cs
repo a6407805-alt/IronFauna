@@ -15,8 +15,11 @@ namespace IronFauna.Menu
     {
         private const float Level = 0.55f;       // tracks are mastered loud; this sits under the UI sounds
         private const float FightLevel = 0.42f;  // fight music sits under the impacts and the announcer
-        // Real Resources/Music combat rotation (avoid missing fight_* names that fell back to menu_theme)
-        private static readonly string[] FightTracks = { "brawl", "tournament", "pilots" };
+        // Fight rotation: six original high-energy tracks in Resources/Music (all fight_*.ogg files are in the project)
+        private static readonly string[] FightTracks =
+        {
+            "fight_hardstyle", "fight_bigroom", "fight_industrial", "fight_wobble", "fight_acid", "fight_dnb",
+        };
         private int _fightIndex = -1;
         private const float FadeIn = 0.45f, FadeOut = 0.8f;   // volume units per second
         private float _duck = 1f;
