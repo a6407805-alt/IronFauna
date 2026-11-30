@@ -253,6 +253,48 @@ namespace IronFauna.Brawl
             if (health <= 0f) KnockOut();
         }
 
+        /// <summary>Applies a martial-arts or pro-wrestling special move impact (damage, ragdoll impulse, knockdown, sparks).</summary>
+        public void ApplySpecialImpact(MechRagdoll attacker, float dmg, Vector3 impulse, float knockdownSec, Color fxColor, string callout)
+        {
+            if (IsKO || netPuppet) return;
+            if (dmg > 0f) health -= dmg;
+            if (_torso != null && _torso.rb != null)
+            {
+                _torso.rb.AddForce(impulse, ForceMode.VelocityChange);
+            }
+            if (_pelvis != null && _pelvis.rb != null)
+            {
+                _pelvis.rb.AddForce(impulse * 0.85f, ForceMode.VelocityChange);
+            }
+            if (knockdownSec > 0f) Knockdown(Mathf.Max(_downT, knockdownSec));
+            Vector3 hitPt = _torso != null && _torso.rb != null ? _torso.rb.position : Position + Vector3.up * 1.4f;
+            EmitShockwave(hitPt, fxColor, 1.15f);
+            ClamshellPartVfx.SpawnWeldBurst(hitPt, fxColor, 36);
+            if (!string.IsNullOrEmpty(callout)) RaiseCue(attacker, hitPt, callout);
+            Hit?.Invoke(this, attacker, hitPt, dmg, Mathf.Clamp01(dmg / 40f), false);
+            if (health <= 0f) KnockOut();
+        }
+
+        /// <summary>Called when pinned flat on the mat for a full 1-2-3 wrestling pinfall count!</summary>
+        public void ForcePinDefeat()
+        {
+            if (IsKO || netPuppet) return;
+            health = 0f;
+            KnockOut();
+        }
+
+        /// <summary>Keeps a downed fighter pressed flat onto the canvas during an active 1-2-3 wrestling cover pin.</summary>
+        public void HoldPinnedOnCanvas(Vector3 anchorPos)
+        {
+            if (IsKO || _pelvis == null || _pelvis.rb == null) return;
+            _downT = Mathf.Max(_downT, 0.45f);
+            Vector3 cur = _pelvis.rb.position;
+            Vector3 target = new Vector3(anchorPos.x, cur.y, anchorPos.z);
+            _pelvis.rb.linearVelocity = Vector3.Lerp(_pelvis.rb.linearVelocity, (target - cur) * 8f + Vector3.down * 3.5f, 0.5f);
+            if (_torso != null && _torso.rb != null)
+                _torso.rb.linearVelocity = Vector3.Lerp(_torso.rb.linearVelocity, Vector3.down * 3.5f, 0.5f);
+        }
+
         /// <summary>Shows a combat cue popup (SHOCKED, MISSILE...) for a set effect.</summary>
         public void RaiseCue(MechRagdoll attacker, Vector3 point, string cue) => CombatCue?.Invoke(this, attacker, point, cue);
 
@@ -370,8 +412,8 @@ namespace IronFauna.Brawl
 
         /// <summary>
         /// A solid hip girdle on the pelvis body (owner 2026-11-29: "attach the legs to the hip joint, make it fixed!"):
-        /// the torso skeleton's own hip bar rides on the physical chest, so the legs now hang from a frame that belongs
-        /// to the same rigid pelvis as the thighs - hips and legs can never part, whatever the chest does.
+        /// the torso skeleton's own hip bar rides on the physical chest, so the legs hang from a frame that belongs to the
+        /// same rigid pelvis as the thighs.
         /// </summary>
         private void BuildHipGirdle(MechClamshellBuilder mech)
         {
@@ -380,9 +422,8 @@ namespace IronFauna.Brawl
             var hips = new List<Vector3>();
             foreach (var l in mech.legRigs) if (l != null && l.thigh != null) hips.Add(pelvis.InverseTransformPoint(l.thigh.position));
             if (hips.Count < 2) return;
-            Vector3 a = hips[0], b = hips[1];
-            Vector3 mid = (a + b) * 0.5f;
-            float span = Mathf.Abs(b.x - a.x);
+            Vector3 mid = (hips[0] + hips[1]) * 0.5f;
+            float span = Mathf.Abs(hips[1].x - hips[0].x);
             var root = new GameObject("HipGirdle").transform;
             root.SetParent(pelvis, false);
             ClamshellParts.Spawn(root, "GirdleBar", ClamshellMeshFactory.BeveledBox(new Vector3(span + 0.34f, 0.26f, 0.36f), 0.04f),
@@ -625,7 +666,9 @@ namespace IronFauna.Brawl
             if (_torso == null || _torso.rb == null || _torso.target == null || _torso.detached || _grabbedBy != null) return;
             float sinceHit = Time.time - _lastHitT;
             float speed = new Vector2(ghost.Velocity.x, ghost.Velocity.z).magnitude;
-            float maxDev = sinceHit < 0.5f ? 30f : Mathf.Lerp(8f, 3f, Mathf.InverseLerp(1.5f, 6.5f, speed));
+            // Welded while moving (owner 2026-11-29: "it's not welded!"): the chest follows the walk cycle exactly unless it
+            // was just hit; a blow lets it rock up to 35 degrees, easing back to locked over the next ~0.8 s.
+            float maxDev = Mathf.Lerp(35f, 1f, Mathf.InverseLerp(0.35f, 1.1f, sinceHit));
             Quaternion target = _torso.target.rotation;
             float dev = Quaternion.Angle(_torso.rb.rotation, target);
             if (dev <= maxDev) return;

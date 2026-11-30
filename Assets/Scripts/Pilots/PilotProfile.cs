@@ -4,6 +4,7 @@ using System.IO;
 using UnityEngine;
 using IronFauna.Brawl;
 using IronFauna.Clamshell;
+using IronFauna.Combat;
 
 namespace IronFauna.Pilots
 {
@@ -31,6 +32,10 @@ namespace IronFauna.Pilots
         public bool durabilityInitialized;                                // distinguishes old JSON saves (0-filled) from real wear
         public List<PartInstance> partInventory = new List<PartInstance>(); // procedurally rolled Common-Legendary parts
         public string[] equippedPartIds = new string[MechLoadout.SlotCount]; // optional PartInstance UID per slot
+        // Dojo Moves, 4-Slot Special Menu & Custom Created Specials
+        public List<string> unlockedMoves = new List<string>();
+        public string[] equippedSpecials = new string[4];
+        public List<CustomSpecialMove> customSpecials = new List<CustomSpecialMove>();
         // Ringside coach (the pilot standing at the corner in the title-screen pit) and their crew tag
         public string clan = "";        // team / clan tag shown as <TAG> on the party card and coach nameplate (max 6)
         public int coachSuit;           // IronFaunaPalette.CoachSuits index
@@ -129,6 +134,24 @@ namespace IronFauna.Pilots
                 equippedPartIds = e;
             }
             if (partInventory == null) partInventory = new List<PartInstance>();
+            if (unlockedMoves == null) unlockedMoves = new List<string>();
+            foreach (var sm in CombatMoveCatalog.StarterMoveIds)
+            {
+                if (!unlockedMoves.Contains(sm)) unlockedMoves.Add(sm);
+            }
+            if (equippedSpecials == null || equippedSpecials.Length != 4)
+            {
+                equippedSpecials = new string[] { "suplex", "dempsey_roll", "flying_knee", "pin_cover" };
+            }
+            else
+            {
+                for (int i = 0; i < 4; i++)
+                {
+                    if (string.IsNullOrEmpty(equippedSpecials[i]))
+                        equippedSpecials[i] = CombatMoveCatalog.StarterMoveIds[i % CombatMoveCatalog.StarterMoveIds.Length];
+                }
+            }
+            if (customSpecials == null) customSpecials = new List<CustomSpecialMove>();
             if (chips == null) chips = new List<string>();
             if (disabledChips == null) disabledChips = new List<string>();
             if (unlockedComponents == null) unlockedComponents = new List<string>();
@@ -464,6 +487,66 @@ namespace IronFauna.Pilots
             p.chips.Add(c.id);
             PilotStore.Save();
             return true;
+        }
+
+        // ---------------------------------------------------------------- Dojo Moves & Custom Specials
+        public static bool IsMoveUnlocked(PilotProfile p, string moveId)
+        {
+            if (string.IsNullOrEmpty(moveId)) return false;
+            if (CombatMoveCatalog.IsStarter(moveId)) return true;
+            if (p == null) return false;
+            p.EnsureSize();
+            if (p.unlockedMoves.Contains(moveId)) return true;
+            foreach (var c in p.customSpecials) if (c != null && c.id == moveId) return true;
+            return false;
+        }
+
+        public static bool BuyMove(PilotProfile p, CombatMoveDef move)
+        {
+            if (p == null || move == null) return false;
+            p.EnsureSize();
+            if (IsMoveUnlocked(p, move.id)) return true;
+            if (p.Level < move.minLevel || p.scrap < move.cost) return false;
+            p.scrap -= move.cost;
+            p.unlockedMoves.Add(move.id);
+            PilotStore.Save();
+            return true;
+        }
+
+        public static CustomSpecialMove FindCustomSpecial(PilotProfile p, string id)
+        {
+            if (p == null || string.IsNullOrEmpty(id) || p.customSpecials == null) return null;
+            foreach (var c in p.customSpecials) if (c != null && c.id == id) return c;
+            return null;
+        }
+
+        public static void EquipSpecialSlot(PilotProfile p, int slotIndex, string moveOrCustomId)
+        {
+            if (p == null || slotIndex < 0 || slotIndex >= 4 || string.IsNullOrEmpty(moveOrCustomId)) return;
+            p.EnsureSize();
+            if (!IsMoveUnlocked(p, moveOrCustomId)) return;
+            p.equippedSpecials[slotIndex] = moveOrCustomId;
+            PilotStore.Save();
+        }
+
+        public static CustomSpecialMove SaveCustomSpecial(PilotProfile p, string name, string openerId, string linkId, string finisherId, int vfxStyle, string existingId = null)
+        {
+            if (p == null) return null;
+            p.EnsureSize();
+            string cleanName = string.IsNullOrWhiteSpace(name) ? "CUSTOM FINISHER" : name.Trim().ToUpperInvariant();
+            CustomSpecialMove entry = !string.IsNullOrEmpty(existingId) ? FindCustomSpecial(p, existingId) : null;
+            if (entry == null)
+            {
+                entry = new CustomSpecialMove { id = "custom_" + Guid.NewGuid().ToString("N").Substring(0, 8) };
+                p.customSpecials.Insert(0, entry);
+            }
+            entry.name = cleanName;
+            entry.openerId = openerId;
+            entry.linkId = linkId;
+            entry.finisherId = finisherId;
+            entry.vfxStyle = vfxStyle;
+            PilotStore.Save();
+            return entry;
         }
 
         public static void CollectVisualMods(PilotProfile p, List<string> dst)

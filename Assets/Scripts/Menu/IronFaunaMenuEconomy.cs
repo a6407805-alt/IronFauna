@@ -18,7 +18,7 @@ namespace IronFauna.Menu
     /// </summary>
     public partial class IronFaunaMenuRoot
     {
-        private enum HubScreen { Shop, Locker, Forge, Trade, Coach, BlackMarket }
+        private enum HubScreen { Shop, Locker, Forge, Dojo, Trade, Coach, BlackMarket }
         private enum LockerFilter { All, Head, Body, Arms, Legs }
 
         private HubScreen _hubScreen = HubScreen.Shop;
@@ -123,6 +123,7 @@ namespace IronFauna.Menu
         {
             if (_forgeStage != null) _forgeStage.ExitView();
             if (_hubEnvStages != null) _hubEnvStages.ExitView();
+            if (_dojoStage != null) _dojoStage.ExitView();
         }
 
         private void SelectHubScreen(HubScreen screen)
@@ -142,6 +143,7 @@ namespace IronFauna.Menu
                 {
                     kv.Value.color = kv.Key == HubScreen.BlackMarket ? IronFaunaPalette.ContrabandRed
                                    : kv.Key == HubScreen.Forge ? IronFaunaPalette.OrangeJointCore
+                                   : kv.Key == HubScreen.Dojo ? IronFaunaPalette.CrimsonFront
                                    : kv.Key == HubScreen.Locker ? IronFaunaPalette.CyanEnergy
                                    : IronFaunaPalette.UiSelect;
                 }
@@ -158,14 +160,25 @@ namespace IronFauna.Menu
             {
                 if (_forgeStage == null) _forgeStage = ForgeSmithStage.Build();
                 if (_hubEnvStages != null) _hubEnvStages.ExitView();
+                if (_dojoStage != null) _dojoStage.ExitView();
                 if (_stage != null) { _stage.enabled = false; _stage.allowUserOrbit = false; }
                 if (_pit != null) _pit.ExitView();
                 _forgeStage.EnterView(cam);
+            }
+            else if (screen == HubScreen.Dojo)
+            {
+                if (_dojoStage == null) _dojoStage = DojoStage.Build();
+                if (_forgeStage != null) _forgeStage.ExitView();
+                if (_hubEnvStages != null) _hubEnvStages.ExitView();
+                if (_stage != null) { _stage.enabled = false; _stage.allowUserOrbit = false; }
+                if (_pit != null) _pit.ExitView();
+                _dojoStage.EnterView(cam, _loadout);
             }
             else if (screen == HubScreen.Locker || screen == HubScreen.BlackMarket || screen == HubScreen.Trade || screen == HubScreen.Coach)
             {
                 if (_hubEnvStages == null) _hubEnvStages = HubEnvironmentStages.Build();
                 if (_forgeStage != null) _forgeStage.ExitView();
+                if (_dojoStage != null) _dojoStage.ExitView();
                 if (_stage != null) { _stage.enabled = false; _stage.allowUserOrbit = false; }
                 if (_pit != null) _pit.ExitView();
                 HubEnvironmentStages.Mode envMode = screen == HubScreen.Locker ? HubEnvironmentStages.Mode.LockerRoom
@@ -178,6 +191,7 @@ namespace IronFauna.Menu
             {
                 if (_forgeStage != null) _forgeStage.ExitView();
                 if (_hubEnvStages != null) _hubEnvStages.ExitView();
+                if (_dojoStage != null) _dojoStage.ExitView();
                 if (_stage != null)
                 {
                     _stage.enabled = true;
@@ -1496,6 +1510,7 @@ namespace IronFauna.Menu
             if (_hubScreen == HubScreen.Shop && _slotStoreContents.ContainsKey(_tab)) RefreshUnifiedSlotStore(pilot);
             else if (_hubScreen == HubScreen.Locker) RefreshLockerScreen(pilot);
             else if (_hubScreen == HubScreen.Forge) RefreshForge(pilot);
+            else if (_hubScreen == HubScreen.Dojo) RefreshDojoScreen(pilot);
             else if (_hubScreen == HubScreen.Trade) RefreshTradeScreen(pilot);
             else if (_hubScreen == HubScreen.Coach) RefreshCoachScreen(pilot);
             else if (_hubScreen == HubScreen.BlackMarket) RefreshBlackMarketScreen(pilot);

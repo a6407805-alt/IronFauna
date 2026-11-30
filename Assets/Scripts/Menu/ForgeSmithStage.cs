@@ -7,25 +7,40 @@ namespace IronFauna.Menu
 {
     /// <summary>
     /// Dedicated 3D Blacksmith Robot forging scene for the FORGE screen:
-    /// A heavy-frame foundry mech swings a forged steel hammer onto a glowing molten ingot
-    /// resting on a cast-iron anvil in front of a roaring smelting furnace, showering sparks
-    /// with every strike (and unleashing a big tier-colored slam burst whenever you forge a part!).
+    /// A seated heavy-frame foundry mech holds a real glowing-hot 3D mech armor part FLUSH on top of
+    /// a cast-iron anvil using steel tongs in its left hand (driven by exact 2-bone Arm IK), while
+    /// its right arm drives a heavy forged hammer straight down onto the held part with a real
+    /// 4-DOF coupled spring-mass-damper recoil simulation propagating through elbow, shoulder,
+    /// upper torso, and head on every strike!
     /// Sits at z = -800 away from the Boxing Ring (origin) and fallback hangar (z = -400).
     /// </summary>
     public sealed class ForgeSmithStage : MonoBehaviour
     {
         public static readonly Vector3 StageOrigin = new Vector3(0f, 0f, -800f);
+        private const float AnvilTopY = 2.04f;
+        private static readonly Vector3 AnvilLocalPos = new Vector3(0.15f, 0f, -0.78f);
+        private const float PartThickness = 0.22f;
+        private const float HammerLen = 0.68f;
+
+        private sealed class ArmIK
+        {
+            public MechClamshellBuilder.ArmRig rig;
+            public Vector3 restUpperDir, restForeDir, restHinge;
+        }
 
         private MechClamshellBuilder _smith;
-        private Transform _hammerArm;
-        private Transform _hammerFore;
-        private Transform _offArm;
-        private Transform _offFore;
-        private Transform _heldPartRoot;
-        private MeshRenderer _heldPartGlow;
+        private ArmIK _leftArm;
+        private ArmIK _rightArm;
         private Transform _torso;
         private Transform _head;
-        private Vector3 _anvilHitWorld;
+
+        // Tongs + Held 3D Armor Part (left hand) and Hammer (right hand)
+        private Transform _heldPartRoot;
+        private MeshRenderer _heldPartGlow;
+        private Transform _tongsPivot;
+        private Transform _hammerPivot;
+
+        private Vector3 _anvilSurfaceWorld;
         private Light _furnaceLight;
         private Light _spotLight;
         private Light _rimLight;
@@ -37,8 +52,13 @@ namespace IronFauna.Menu
         private float _slamTimer;
         private Color _slamColor;
         private bool _slamImpactDone;
-        private float _recoilT = -1f;
-        private float _recoilAmp;
+        private int _strikeCount;
+
+        // Real 4-DOF Coupled Spring-Mass-Damper Recoil State (Elbow, Shoulder, Torso, Head)
+        private float _qEl, _vEl;
+        private float _qSh, _vSh;
+        private float _qTo, _vTo;
+        private float _qHd, _vHd;
 
         public static ForgeSmithStage Build()
         {
@@ -64,34 +84,32 @@ namespace IronFauna.Menu
             furnace.localPosition = new Vector3(-0.3f, 0f, 3.1f);
             Box(furnace, "FurnaceBody", new Vector3(0f, 2.2f, 0f), new Vector3(3.6f, 4.4f, 1.8f), IronFaunaPalette.DarkIron);
             Box(furnace, "FurnaceChimney", new Vector3(0f, 5.8f, 0f), new Vector3(1.8f, 3.2f, 1.4f), IronFaunaPalette.SteelDark);
-            Box(furnace, "FurnaceHearth", new Vector3(0f, 1.35f, -0.88f), new Vector3(2.2f, 1.55f, 0.14f), IronFaunaPalette.FoundryMolten, true);
+            Box(furnace, "FurnaceHearth", new Vector3(0f, 1.45f, -0.88f), new Vector3(2.2f, 1.65f, 0.14f), IronFaunaPalette.FoundryMolten, true);
             for (int i = -2; i <= 2; i++)
             {
-                Box(furnace, "GrateBar_" + i, new Vector3(i * 0.42f, 1.35f, -0.96f), new Vector3(0.08f, 1.65f, 0.08f), IronFaunaPalette.SteelBlack);
+                Box(furnace, "GrateBar_" + i, new Vector3(i * 0.42f, 1.45f, -0.96f), new Vector3(0.08f, 1.75f, 0.08f), IronFaunaPalette.SteelBlack);
             }
-            // Side rusted steel girders
             for (int sx = -1; sx <= 1; sx += 2)
             {
                 Box(transform, "Girder_" + sx, new Vector3(sx * 4.2f, 4.2f, 2.8f), new Vector3(0.45f, 8.4f, 0.45f), IronFaunaPalette.FoundryRust);
             }
 
-            // 3. Heavy Cast-Iron Anvil + Glowing Molten Ingot right in front of the robot
+            // 3. Raised Heavy Cast-Iron Anvil right at comfortable lap/work height (top surface Y = 2.04m, verified by 3D IK sim!)
             var anvil = new GameObject("ForgeAnvil").transform;
             anvil.SetParent(transform, false);
-            anvil.localPosition = new Vector3(0.32f, 0f, -1.28f);
-            Box(anvil, "AnvilStump", new Vector3(0f, 0.45f, 0f), new Vector3(1.15f, 0.90f, 1.05f), IronFaunaPalette.SteelDark);
-            Box(anvil, "AnvilWaist", new Vector3(0f, 1.06f, 0f), new Vector3(0.75f, 0.36f, 0.65f), IronFaunaPalette.DarkIron);
-            Box(anvil, "AnvilTop", new Vector3(0f, 1.36f, 0f), new Vector3(1.48f, 0.32f, 0.72f), IronFaunaPalette.GunmetalFrame);
-            ClamshellParts.Spawn(anvil, "AnvilHorn", ClamshellMeshFactory.TaperedPrism(0.22f, 0.04f, 0.72f, 8),
-                new Vector3(-1.02f, 1.38f, 0f), Quaternion.Euler(0f, 0f, 90f), IronFaunaPalette.GunmetalFrame, false, true);
-            // Glowing hot armor plate / molten ingot on top of anvil
-            Box(anvil, "MoltenIngot", new Vector3(0.05f, 1.56f, 0f), new Vector3(0.62f, 0.09f, 0.36f), IronFaunaPalette.OrangeJointCore, true);
-            _anvilHitWorld = transform.TransformPoint(new Vector3(0.37f, 1.62f, -1.28f));
+            anvil.localPosition = AnvilLocalPos;
+            Box(anvil, "AnvilPedestal", new Vector3(0f, 0.68f, 0f), new Vector3(1.18f, 1.36f, 1.02f), IronFaunaPalette.SteelDark);
+            Box(anvil, "AnvilCollar", new Vector3(0f, 1.42f, 0f), new Vector3(1.26f, 0.14f, 1.10f), IronFaunaPalette.FoundryRust);
+            Box(anvil, "AnvilWaist", new Vector3(0f, 1.64f, 0f), new Vector3(0.76f, 0.34f, 0.64f), IronFaunaPalette.DarkIron);
+            Box(anvil, "AnvilTop", new Vector3(0f, AnvilTopY - 0.16f, 0f), new Vector3(1.52f, 0.32f, 0.72f), IronFaunaPalette.GunmetalFrame);
+            ClamshellParts.Spawn(anvil, "AnvilHorn", ClamshellMeshFactory.TaperedPrism(0.22f, 0.04f, 0.74f, 8),
+                new Vector3(-1.04f, AnvilTopY - 0.14f, 0f), Quaternion.Euler(0f, 0f, 90f), IronFaunaPalette.GunmetalFrame, false, true);
+            _anvilSurfaceWorld = transform.TransformPoint(new Vector3(AnvilLocalPos.x, AnvilTopY, AnvilLocalPos.z));
 
             // 3b. Hanging Steel Smelting Crucible Vat brimming with glowing molten metal right next to the anvil!
             var crucible = new GameObject("SmeltingCrucible").transform;
             crucible.SetParent(transform, false);
-            crucible.localPosition = new Vector3(2.35f, 0f, -0.35f);
+            crucible.localPosition = new Vector3(2.45f, 0f, -0.25f);
             Box(crucible, "CrucibleBase", new Vector3(0f, 0.25f, 0f), new Vector3(1.75f, 0.50f, 1.75f), IronFaunaPalette.DarkIron);
             ClamshellParts.Spawn(crucible, "CrucibleVat", ClamshellMeshFactory.TaperedPrism(0.78f, 0.96f, 1.45f, 12),
                 new Vector3(0f, 1.20f, 0f), Quaternion.identity, IronFaunaPalette.SteelDark, false, true);
@@ -99,7 +117,6 @@ namespace IronFauna.Menu
                 new Vector3(0f, 1.94f, 0f), Quaternion.identity, IronFaunaPalette.FoundryRust, false, true);
             ClamshellParts.Spawn(crucible, "MoltenPool", ClamshellMeshFactory.Prism(0.84f, 0.08f, 12),
                 new Vector3(0f, 1.92f, 0f), Quaternion.identity, IronFaunaPalette.FoundryMolten, true, true);
-            // Hoist yoke & chains suspending the crucible from the rafters
             for (int sx = -1; sx <= 1; sx += 2)
             {
                 Box(crucible, "CrucibleTrunnion_" + sx, new Vector3(sx * 1.02f, 1.50f, 0f), new Vector3(0.18f, 0.22f, 0.22f), IronFaunaPalette.CopperCoil);
@@ -107,10 +124,10 @@ namespace IronFauna.Menu
             }
             Box(crucible, "PourSpout", new Vector3(-0.98f, 1.88f, -0.25f), new Vector3(0.45f, 0.18f, 0.30f), IronFaunaPalette.OrangeJointCore, true);
 
-            // 3c. Heavy Welded Steel Foundry Stool / Bench for the Seated Blacksmith Robot!
+            // 3c. Heavy Welded Steel Foundry Stool / Bench for the Seated Blacksmith Robot
             var stool = new GameObject("FoundryStool").transform;
             stool.SetParent(transform, false);
-            stool.localPosition = new Vector3(0.15f, 0f, 0.38f);
+            stool.localPosition = new Vector3(0.15f, 0f, 0.48f);
             Box(stool, "StoolSeat", new Vector3(0f, 1.24f, 0f), new Vector3(1.55f, 0.20f, 1.15f), IronFaunaPalette.SteelDark);
             Box(stool, "StoolPad", new Vector3(0f, 1.36f, 0f), new Vector3(1.40f, 0.08f, 1.00f), IronFaunaPalette.FoundryRust);
             for (int lx = -1; lx <= 1; lx += 2)
@@ -118,10 +135,10 @@ namespace IronFauna.Menu
                     Box(stool, $"StoolLeg_{lx}_{lz}", new Vector3(lx * 0.62f, 0.60f, lz * 0.42f), new Vector3(0.16f, 1.20f, 0.16f), IronFaunaPalette.DarkIron);
             Box(stool, "StoolCrossbar", new Vector3(0f, 0.45f, 0f), new Vector3(1.20f, 0.10f, 0.80f), IronFaunaPalette.GunmetalFrame);
 
-            // 4. The Seated Blacksmith Robot (heavy foundry build sitting on the steel stool!)
+            // 4. The Seated Blacksmith Robot (heavy foundry build sitting firmly on the steel stool!)
             var smithGo = new GameObject("BlacksmithMech");
             smithGo.transform.SetParent(transform, false);
-            smithGo.transform.localPosition = new Vector3(0.15f, -0.82f, 0.35f);
+            smithGo.transform.localPosition = new Vector3(0.15f, -0.82f, 0.45f);
             smithGo.transform.localRotation = Quaternion.Euler(0f, 180f, 0f); // faces -Z toward the anvil & camera
             _smith = smithGo.AddComponent<MechClamshellBuilder>();
             _smith.buildOnStart = false;
@@ -141,75 +158,97 @@ namespace IronFauna.Menu
             _smith.showcasePose = false;
             _smith.RebuildMech();
 
-            // Pose the Blacksmith Robot sitting firmly on the foundry bench (thighs forward, calves down to floor)
+            // Reparent upper torso around the exact HIP AXLE so pitching/recoiling NEVER detaches the pelvis from the hips!
+            if (_smith.bodyRoot != null && _smith.visualRoot != null)
+            {
+                var hipPivot = new GameObject("SeatedHipTorsoPivot").transform;
+                hipPivot.SetParent(_smith.visualRoot, false);
+                hipPivot.localPosition = new Vector3(0f, _smith.HipHeight, 0f);
+                hipPivot.localRotation = Quaternion.identity;
+                _smith.bodyRoot.SetParent(hipPivot, true);
+                _torso = hipPivot;
+            }
+            else
+            {
+                _torso = _smith.bodyRoot;
+            }
+            _head = _smith.headRoot;
+
+            // Pose the seated legs cleanly from Hip -> Thigh (forward) -> Knee -> Calf (straight down) -> Foot (planted under ankle!)
             if (_smith.legRigs != null)
             {
                 foreach (var leg in _smith.legRigs)
                 {
-                    if (leg == null) continue;
-                    if (leg.thigh != null) leg.thigh.localRotation = Quaternion.Euler(-84f, 0f, 0f);
-                    if (leg.calf != null) leg.calf.localRotation = Quaternion.Euler(86f, 0f, 0f);
-                    if (leg.foot != null) leg.foot.localRotation = Quaternion.Euler(-2f, 0f, 0f);
+                    if (leg == null || leg.thigh == null || leg.calf == null) continue;
+                    Vector3 restThighDir = (leg.knee - leg.hip).normalized;
+                    Vector3 restCalfDir = (leg.ankle - leg.knee).normalized;
+                    // Thigh extends forward & slightly down over the foundry stool edge
+                    Vector3 wantThigh = new Vector3(0f, -0.14f, 0.99f).normalized;
+                    Quaternion rThigh = Quaternion.FromToRotation(restThighDir, wantThigh);
+                    leg.thigh.localRotation = rThigh;
+
+                    // Calf drops straight down from the knee to the foundry floor
+                    Vector3 wantCalfInThigh = Quaternion.Inverse(rThigh) * new Vector3(0f, -0.99f, 0.12f).normalized;
+                    leg.calf.localRotation = Quaternion.FromToRotation(restCalfDir, wantCalfInThigh);
+
+                    // Keep FootBone locked directly under the new AnkleHub position so foot never detaches!
+                    if (leg.foot != null)
+                    {
+                        Vector3 newAnkleWorld = leg.calf.TransformPoint(leg.ankle - leg.knee);
+                        leg.foot.position = newAnkleWorld - new Vector3(0f, MechClamshellBuilder.AnkleHeight, 0f);
+                        leg.foot.localRotation = Quaternion.identity;
+                    }
                 }
             }
 
-            _torso = _smith.bodyRoot;
-            _head = _smith.headRoot;
-            _hammerArm = _smith.rightArmRoot;
-            _offArm = _smith.leftArmRoot;
-
-            // Mount a heavy steel forging hammer in the RIGHT hand AND steel forging tongs gripping a real glowing-hot Mech Armor Part in the LEFT hand!
+            // Initialize exact 2-bone ArmIK rigs (identical math to MechBoxer!)
             if (_smith.armRigs != null)
             {
-                foreach (var arm in _smith.armRigs)
+                foreach (var rig in _smith.armRigs)
                 {
-                    if (arm.side > 0 && arm.fore != null)
-                    {
-                        _hammerFore = arm.fore;
-                        var hammer = new GameObject("ForgeHammer").transform;
-                        hammer.SetParent(arm.fore, false);
-                        hammer.localPosition = (arm.tip - arm.elbow) + new Vector3(0f, -0.05f, 0.12f);
-                        hammer.localRotation = Quaternion.Euler(18f, 0f, 0f);
-                        Box(hammer, "Handle", new Vector3(0f, 0f, 0.42f), new Vector3(0.09f, 0.09f, 1.05f), IronFaunaPalette.CopperCoil);
-                        Box(hammer, "Head", new Vector3(0f, 0f, 0.96f), new Vector3(0.32f, 0.48f, 0.34f), IronFaunaPalette.DarkIron);
-                        Box(hammer, "HotFace", new Vector3(0f, -0.24f, 0.96f), new Vector3(0.28f, 0.05f, 0.30f), IronFaunaPalette.OrangeJointCore, true);
-                    }
-                    else if (arm.side < 0 && arm.fore != null)
-                    {
-                        _offFore = arm.fore;
-                        var tongs = new GameObject("ForgeTongs").transform;
-                        tongs.SetParent(arm.fore, false);
-                        tongs.localPosition = (arm.tip - arm.elbow) + new Vector3(0f, -0.04f, 0.08f);
-                        tongs.localRotation = Quaternion.Euler(8f, -22f, 0f);
-
-                        // Heavy blacksmith iron tongs gripping the workpiece
-                        Box(tongs, "TongGripL", new Vector3(-0.04f, 0f, 0.32f), new Vector3(0.04f, 0.05f, 0.72f), IronFaunaPalette.SteelDark);
-                        Box(tongs, "TongGripR", new Vector3(0.04f, 0f, 0.32f), new Vector3(0.04f, 0.05f, 0.72f), IronFaunaPalette.SteelDark);
-                        Box(tongs, "TongRivet", new Vector3(0f, 0f, 0.56f), new Vector3(0.11f, 0.07f, 0.08f), IronFaunaPalette.CopperCoil);
-                        Box(tongs, "TongJawL", new Vector3(-0.08f, 0f, 0.72f), new Vector3(0.04f, 0.06f, 0.28f), IronFaunaPalette.GunmetalFrame);
-                        Box(tongs, "TongJawR", new Vector3(0.08f, 0f, 0.72f), new Vector3(0.04f, 0.06f, 0.28f), IronFaunaPalette.GunmetalFrame);
-
-                        // Real 3D glowing-hot Mech Armor Part clamped in the tongs!
-                        _heldPartRoot = new GameObject("HeldArmorPart").transform;
-                        _heldPartRoot.SetParent(tongs, false);
-                        _heldPartRoot.localPosition = new Vector3(0f, 0f, 0.92f);
-                        _heldPartRoot.localRotation = Quaternion.Euler(14f, 25f, 8f);
-
-                        // Sculpted beveled mech helmet / breastplate chassis piece glowing red-hot from the furnace!
-                        var shell = Box(_heldPartRoot, "HotArmorPlate", Vector3.zero, new Vector3(0.56f, 0.22f, 0.48f), IronFaunaPalette.OrangeJointCore, true);
-                        _heldPartGlow = shell.GetComponent<MeshRenderer>();
-                        Box(_heldPartRoot, "ArmorRidgeL", new Vector3(-0.22f, 0.12f, 0.02f), new Vector3(0.12f, 0.09f, 0.42f), IronFaunaPalette.DarkIron);
-                        Box(_heldPartRoot, "ArmorRidgeR", new Vector3(0.22f, 0.12f, 0.02f), new Vector3(0.12f, 0.09f, 0.42f), IronFaunaPalette.DarkIron);
-                        Box(_heldPartRoot, "ArmorBrow", new Vector3(0f, 0.13f, -0.16f), new Vector3(0.46f, 0.08f, 0.14f), IronFaunaPalette.SteelDark);
-                        Box(_heldPartRoot, "ArmorVent", new Vector3(0f, 0.12f, 0.14f), new Vector3(0.32f, 0.06f, 0.08f), IronFaunaPalette.FoundryMolten, true);
-                    }
+                    if (rig == null || rig.root == null) continue;
+                    var ik = new ArmIK { rig = rig };
+                    Vector3 d = (rig.wrist - rig.shoulder).normalized;
+                    Vector3 bend = Vector3.ProjectOnPlane(rig.elbow - rig.shoulder, d).normalized;
+                    ik.restHinge = Vector3.Cross(bend, d).normalized;
+                    ik.restUpperDir = (rig.elbow - rig.shoulder).normalized;
+                    ik.restForeDir = (rig.wrist - rig.elbow).normalized;
+                    if (rig.side < 0) _leftArm = ik;
+                    else _rightArm = ik;
                 }
             }
+
+            // 4b. The Glowing-Hot 3D Mech Armor Part held FLUSH on the anvil surface!
+            _heldPartRoot = new GameObject("HeldArmorPartOnAnvil").transform;
+            _heldPartRoot.SetParent(transform, false);
+            _heldPartRoot.position = _anvilSurfaceWorld + new Vector3(0f, PartThickness * 0.5f, 0f);
+            var hotCore = Box(_heldPartRoot, "HotArmorPlate", Vector3.zero, new Vector3(0.54f, PartThickness, 0.44f), IronFaunaPalette.OrangeJointCore, true);
+            _heldPartGlow = hotCore.GetComponent<MeshRenderer>();
+            Box(_heldPartRoot, "ArmorRidgeL", new Vector3(-0.22f, PartThickness * 0.5f + 0.03f, 0f), new Vector3(0.11f, 0.07f, 0.40f), IronFaunaPalette.DarkIron);
+            Box(_heldPartRoot, "ArmorRidgeR", new Vector3(0.22f, PartThickness * 0.5f + 0.03f, 0f), new Vector3(0.11f, 0.07f, 0.40f), IronFaunaPalette.DarkIron);
+            Box(_heldPartRoot, "ArmorBrow", new Vector3(0f, PartThickness * 0.5f + 0.035f, -0.15f), new Vector3(0.46f, 0.07f, 0.12f), IronFaunaPalette.SteelDark);
+            Box(_heldPartRoot, "ArmorVent", new Vector3(0f, PartThickness * 0.5f + 0.03f, 0.13f), new Vector3(0.30f, 0.05f, 0.08f), IronFaunaPalette.FoundryMolten, true);
+
+            // 4c. Heavy Blacksmith Tongs (anchored at left wrist, dynamically oriented straight into the held part on the anvil!)
+            _tongsPivot = new GameObject("ForgeTongsPivot").transform;
+            _tongsPivot.SetParent(transform, false);
+            Box(_tongsPivot, "TongHandleL", new Vector3(-0.035f, 0f, 0.24f), new Vector3(0.04f, 0.05f, 0.58f), IronFaunaPalette.SteelDark);
+            Box(_tongsPivot, "TongHandleR", new Vector3(0.035f, 0f, 0.24f), new Vector3(0.04f, 0.05f, 0.58f), IronFaunaPalette.SteelDark);
+            Box(_tongsPivot, "TongRivet", new Vector3(0f, 0f, 0.44f), new Vector3(0.11f, 0.07f, 0.08f), IronFaunaPalette.CopperCoil);
+            Box(_tongsPivot, "TongJawL", new Vector3(-0.08f, 0f, 0.56f), new Vector3(0.04f, 0.06f, 0.22f), IronFaunaPalette.GunmetalFrame);
+            Box(_tongsPivot, "TongJawR", new Vector3(0.08f, 0f, 0.56f), new Vector3(0.04f, 0.06f, 0.22f), IronFaunaPalette.GunmetalFrame);
+
+            // 4d. Heavy Forging Hammer (anchored at right wrist, head positioned at +Z = HammerLen so its hot face lands EXACTLY on the part!)
+            _hammerPivot = new GameObject("ForgeHammerPivot").transform;
+            _hammerPivot.SetParent(transform, false);
+            Box(_hammerPivot, "HammerHandle", new Vector3(0f, 0f, HammerLen * 0.46f), new Vector3(0.09f, 0.09f, HammerLen * 1.05f), IronFaunaPalette.CopperCoil);
+            Box(_hammerPivot, "HammerHead", new Vector3(0f, 0.08f, HammerLen), new Vector3(0.28f, 0.44f, 0.30f), IronFaunaPalette.DarkIron);
+            Box(_hammerPivot, "HammerHotFace", new Vector3(0f, -0.145f, HammerLen), new Vector3(0.25f, 0.045f, 0.27f), IronFaunaPalette.OrangeJointCore, true);
 
             // 5. Dramatic Fiery Foundry Lighting (3 lights, well inside URP limits)
             _furnaceLight = new GameObject("FurnaceFireLight").AddComponent<Light>();
             _furnaceLight.transform.SetParent(transform, false);
-            _furnaceLight.transform.localPosition = new Vector3(-0.3f, 2.0f, 1.5f);
+            _furnaceLight.transform.localPosition = new Vector3(-0.3f, 2.3f, 1.5f);
             _furnaceLight.type = LightType.Point;
             _furnaceLight.color = IronFaunaPalette.FoundryMolten;
             _furnaceLight.range = 14f;
@@ -217,19 +256,19 @@ namespace IronFauna.Menu
 
             _spotLight = new GameObject("AnvilSpotLight").AddComponent<Light>();
             _spotLight.transform.SetParent(transform, false);
-            _spotLight.transform.localPosition = new Vector3(1.6f, 6.2f, -3.4f);
-            _spotLight.transform.localRotation = Quaternion.LookRotation((new Vector3(0.2f, 1.8f, -0.4f) - _spotLight.transform.localPosition).normalized, Vector3.up);
+            _spotLight.transform.localPosition = new Vector3(1.6f, 6.4f, -3.4f);
+            _spotLight.transform.localRotation = Quaternion.LookRotation((new Vector3(0.2f, 2.1f, -0.6f) - _spotLight.transform.localPosition).normalized, Vector3.up);
             _spotLight.type = LightType.Spot;
             _spotLight.color = IronFaunaPalette.PitSpot;
             _spotLight.spotAngle = 58f;
             _spotLight.innerSpotAngle = 28f;
             _spotLight.range = 20f;
-            _spotLight.intensity = 52f;
+            _spotLight.intensity = 54f;
             _spotLight.shadows = LightShadows.Soft;
 
             _rimLight = new GameObject("ForgeRimLight").AddComponent<Light>();
             _rimLight.transform.SetParent(transform, false);
-            _rimLight.transform.localPosition = new Vector3(-3.2f, 3.8f, -1.2f);
+            _rimLight.transform.localPosition = new Vector3(-3.2f, 4.0f, -1.2f);
             _rimLight.type = LightType.Point;
             _rimLight.color = IronFaunaPalette.StudioRim;
             _rimLight.range = 14f;
@@ -263,12 +302,42 @@ namespace IronFauna.Menu
             gameObject.SetActive(false);
         }
 
-        /// <summary>Triggers a heavy power-slam hammer strike with a big tier-colored spark explosion!</summary>
+        /// <summary>Triggers a heavy power-slam hammer strike with a big tier-colored spark explosion and full-body recoil!</summary>
         public void TriggerForgeSlam(Color tierColor)
         {
-            _slamTimer = 0.72f;
+            _slamTimer = 0.78f;
             _slamColor = tierColor;
             _slamImpactDone = false;
+        }
+
+        private void TriggerRecoilImpulse(float mult)
+        {
+            // Coupled shockwave impulses (verified by 240Hz 4-DOF physics sim):
+            // Elbow snaps upward first -> Shoulder kicks back -> Upper Body rebounds -> Head dips & snaps back!
+            _vEl += -680f * mult;
+            _vSh += -370f * mult;
+            _vTo += -205f * mult;
+            _vHd += 330f * mult;
+        }
+
+        private void StepRecoilPhysics(float dt)
+        {
+            const float subDt = 1f / 240f;
+            float rem = Mathf.Min(dt, 0.05f);
+            while (rem > 1e-5f)
+            {
+                float h = Mathf.Min(rem, subDt);
+                float aEl = -(28f * 28f) * _qEl - 2f * 0.25f * 28f * _vEl;
+                float aSh = -(19f * 19f) * _qSh - 2f * 0.30f * 19f * _vSh + 0.20f * (28f * 28f) * (_qEl - _qSh) * 0.22f;
+                float aTo = -(13.5f * 13.5f) * _qTo - 2f * 0.34f * 13.5f * _vTo + 0.18f * (19f * 19f) * (_qSh - _qTo) * 0.18f;
+                float aHd = -(16.5f * 16.5f) * _qHd - 2f * 0.28f * 16.5f * _vHd - 0.50f * aTo;
+
+                _vEl += aEl * h; _qEl += _vEl * h;
+                _vSh += aSh * h; _qSh += _vSh * h;
+                _vTo += aTo * h; _qTo += _vTo * h;
+                _vHd += aHd * h; _qHd += _vHd * h;
+                rem -= h;
+            }
         }
 
         private void Update()
@@ -277,107 +346,215 @@ namespace IronFauna.Menu
             float dt = Time.unscaledDeltaTime;
             float t = Time.unscaledTime;
 
-            // Flickering molten furnace glow
             if (_furnaceLight != null)
                 _furnaceLight.intensity = 16f + Mathf.PerlinNoise(t * 7.5f, 1.2f) * 8f;
 
-            // Hammer swing animation (either big forge-button power slam or steady background hammering)
-            float armPitch;
-            float torsoPitch;
+            // 1. Advance strike cycle & determine base torso coil + hammer trajectory [0 = windup high, 1 = impact on part]
+            float strike01;        // 0 = high overhead wind-up, 1 = dead-on impact with held part
+            float baseTorsoPitch;  // forward lean (+X in smith space = leaning forward over anvil)
+            float baseTorsoYaw;
+            float partLift = 0f;   // slight lift/reposition by tongs during wind-up, 0 = clamped flat on anvil before impact!
+
             if (_slamTimer > 0f)
             {
                 _slamTimer -= dt;
-                float u = 1f - Mathf.Clamp01(_slamTimer / 0.72f); // 0 -> 1
-                if (u < 0.45f)
+                float u = 1f - Mathf.Clamp01(_slamTimer / 0.78f);
+                if (u < 0.44f)
                 {
-                    float w = u / 0.45f;
-                    armPitch = Mathf.Lerp(-20f, -135f, w * w); // high overhead wind-up
-                    torsoPitch = Mathf.Lerp(0f, -16f, w);
+                    float w = Mathf.SmoothStep(0f, 1f, u / 0.44f);
+                    strike01 = Mathf.Lerp(0.45f, -0.18f, w); // extra-high power slam wind-up!
+                    baseTorsoPitch = Mathf.Lerp(10f, -14f, w);
+                    baseTorsoYaw = Mathf.Lerp(0f, 18f, w);
+                    partLift = Mathf.Sin(w * Mathf.PI) * 0.04f;
                 }
-                else if (u < 0.62f)
+                else if (u < 0.60f)
                 {
-                    float s = (u - 0.45f) / 0.17f;
-                    armPitch = Mathf.Lerp(-135f, 12f, s * s);  // rapid heavy slam down onto anvil!
-                    torsoPitch = Mathf.Lerp(-16f, 14f, s);
+                    float s = (u - 0.44f) / 0.16f;
+                    float accel = s * s * s; // explosive downward acceleration!
+                    strike01 = Mathf.Lerp(-0.18f, 1.0f, accel);
+                    baseTorsoPitch = Mathf.Lerp(-14f, 18f, accel);
+                    baseTorsoYaw = Mathf.Lerp(18f, -10f, accel);
                 }
                 else
                 {
                     if (!_slamImpactDone)
                     {
                         _slamImpactDone = true;
-                        _recoilT = 0.001f;
-                        _recoilAmp = 30f;
-                        ClamshellPartVfx.SpawnWeldBurst(_anvilHitWorld, _slamColor, 85);
+                        _strikeCount++;
+                        TriggerRecoilImpulse(1.55f);
+                        Vector3 hitW = _anvilSurfaceWorld + new Vector3(0f, PartThickness, 0f);
+                        ClamshellPartVfx.SpawnWeldBurst(hitW, _slamColor, 95);
                         if (_heldPartGlow != null) _heldPartGlow.sharedMaterial = IronFaunaMaterials.Get(_slamColor, true, true);
-                        BoxingSfx.Impact(0.95f);
+                        BoxingSfx.Impact(0.98f);
                     }
-                    float r = (u - 0.62f) / 0.38f;
-                    armPitch = Mathf.Lerp(12f, -20f, r);
-                    torsoPitch = Mathf.Lerp(14f, 0f, r);
+                    float r = Mathf.SmoothStep(0f, 1f, (u - 0.60f) / 0.40f);
+                    strike01 = Mathf.Lerp(1.0f, 0.45f, r);
+                    baseTorsoPitch = Mathf.Lerp(18f, 10f, r);
+                    baseTorsoYaw = Mathf.Lerp(-10f, 0f, r);
                 }
             }
             else
             {
-                _swingPhase += dt * 0.62f; // steady rhythmic blacksmith cadence (~1.6s per strike)
+                _swingPhase += dt * 0.64f; // rhythmic ~1.55s forge cadence
                 if (_swingPhase >= 1f) { _swingPhase -= 1f; _hitFiredThisCycle = false; }
-                if (_swingPhase < 0.55f)
+
+                if (_swingPhase < 0.48f)
                 {
-                    float w = _swingPhase / 0.55f;
-                    armPitch = Mathf.Lerp(-18f, -108f, Mathf.SmoothStep(0f, 1f, w));
-                    torsoPitch = Mathf.Lerp(2f, -10f, w);
+                    // Wind-up: coil upper body back, lift hammer high, slightly adjust hot part on anvil
+                    float w = Mathf.SmoothStep(0f, 1f, _swingPhase / 0.48f);
+                    strike01 = Mathf.Lerp(0.45f, 0.0f, w);
+                    baseTorsoPitch = Mathf.Lerp(11f, -9f, w);
+                    baseTorsoYaw = Mathf.Lerp(-2f, 14f, w);
+                    partLift = Mathf.Sin(w * Mathf.PI) * 0.035f;
                 }
-                else if (_swingPhase < 0.70f)
+                else if (_swingPhase < 0.64f)
                 {
-                    float s = (_swingPhase - 0.55f) / 0.15f;
-                    armPitch = Mathf.Lerp(-108f, 6f, s * s);
-                    torsoPitch = Mathf.Lerp(-10f, 9f, s);
+                    // Downswing: whip torso forward and slam hammer straight onto the held armor part!
+                    float s = (_swingPhase - 0.48f) / 0.16f;
+                    float accel = s * s;
+                    strike01 = Mathf.Lerp(0.0f, 1.0f, accel);
+                    baseTorsoPitch = Mathf.Lerp(-9f, 16f, accel);
+                    baseTorsoYaw = Mathf.Lerp(14f, -8f, accel);
                 }
                 else
                 {
+                    // Impact + Follow-through / Recovery (4-DOF recoil physics owns the snap-back bounce!)
                     if (!_hitFiredThisCycle)
                     {
                         _hitFiredThisCycle = true;
-                        _recoilT = 0.001f;
-                        _recoilAmp = 18f;
-                        ClamshellPartVfx.SpawnWeldBurst(_anvilHitWorld, IronFaunaPalette.OrangeJointCore, 28);
+                        _strikeCount++;
+                        TriggerRecoilImpulse(1.0f);
+                        Vector3 hitW = _anvilSurfaceWorld + new Vector3(0f, PartThickness, 0f);
+                        ClamshellPartVfx.SpawnWeldBurst(hitW, IronFaunaPalette.OrangeJointCore, 34);
+                        if (_heldPartGlow != null && _strikeCount % 4 == 0)
+                            _heldPartGlow.sharedMaterial = IronFaunaMaterials.Get(IronFaunaPalette.OrangeJointCore, true, true);
                     }
-                    float r = (_swingPhase - 0.70f) / 0.30f;
-                    armPitch = Mathf.Lerp(6f, -18f, r);
-                    torsoPitch = Mathf.Lerp(9f, 2f, r);
+                    float r = Mathf.SmoothStep(0f, 1f, (_swingPhase - 0.64f) / 0.36f);
+                    strike01 = Mathf.Lerp(1.0f, 0.45f, r);
+                    baseTorsoPitch = Mathf.Lerp(16f, 11f, r);
+                    baseTorsoYaw = Mathf.Lerp(-8f, -2f, r);
                 }
             }
 
-            // Spring-damped kinetic recoil kick on the right hammer arm & elbow upon steel-on-anvil impact!
-            float recoilKick = 0f;
-            float forearmRecoil = 0f;
-            if (_recoilT > 0f)
+            // 2. Step the 4-DOF Coupled Spring-Mass-Damper Recoil Physics!
+            StepRecoilPhysics(dt);
+
+            // 3. Apply Upper Body (Torso) & Head rotations FIRST so shoulder world positions include live torso recoil!
+            if (_torso != null)
             {
-                _recoilT += dt;
-                float decay = Mathf.Exp(-_recoilT * 8.5f);
-                // Immediate upward bounce off the anvil followed by 2 rapid damped mechanical vibrations
-                recoilKick = -Mathf.Sin(_recoilT * 36f) * decay * _recoilAmp;
-                forearmRecoil = -Mathf.Sin(_recoilT * 44f) * decay * (_recoilAmp * 1.35f);
-                if (_recoilT > 0.55f) _recoilT = -1f;
+                // _qTo is negative on rebound -> visibly kicks upper torso backward & twists away from the heavy anvil impact!
+                _torso.localRotation = Quaternion.Euler(baseTorsoPitch + _qTo, baseTorsoYaw - _qTo * 0.55f, _qTo * 0.30f);
+            }
+            if (_head != null)
+            {
+                // Head watches the anvil and exhibits clear inertial nod + damped whiplash recovery (_qHd)!
+                float lookDown = Mathf.Lerp(4f, 22f, Mathf.Clamp01(strike01));
+                _head.localRotation = Quaternion.Euler(lookDown + _qHd, -6f + Mathf.Sin(t * 0.8f) * 4f - _qTo * 0.35f, _qHd * 0.22f);
             }
 
-            if (_hammerArm != null) _hammerArm.localRotation = Quaternion.Euler(armPitch + recoilKick, -10f, -8f + recoilKick * 0.25f);
-            if (_hammerFore != null) _hammerFore.localRotation = Quaternion.Euler(forearmRecoil, 0f, 0f);
-            // Left arm positions the tongs & glowing armor part directly over the anvil, jolting slightly on strike
-            if (_offArm != null) _offArm.localRotation = Quaternion.Euler(-34f + recoilKick * 0.22f + Mathf.Sin(t * 1.4f) * 2.5f, 24f, 16f);
-            if (_offFore != null) _offFore.localRotation = Quaternion.Euler(-22f + Mathf.Sin(t * 0.9f) * 4f, -14f, 0f);
-            if (_heldPartRoot != null) _heldPartRoot.localRotation = Quaternion.Euler(14f + recoilKick * 0.35f, 25f + Mathf.Sin(t * 0.85f) * 14f, 8f);
-            if (_torso != null) _torso.localRotation = Quaternion.Euler(torsoPitch + recoilKick * 0.18f, 0f, 0f);
-            if (_head != null) _head.localRotation = Quaternion.Euler(14f + recoilKick * 0.12f, -8f + Mathf.Sin(t * 0.8f) * 5f, 0f);
+            // 4. Position the Held 3D Armor Part FLUSH on the anvil surface (slight reposition wobble between strikes, locked flat on hit!)
+            float yawShift = Mathf.Sin(_strikeCount * 1.7f) * 14f;
+            float xShift = Mathf.Sin(_strikeCount * 2.1f) * 0.05f;
+            Vector3 partWorld = _anvilSurfaceWorld + new Vector3(xShift, PartThickness * 0.5f + partLift, 0f);
+            if (_heldPartRoot != null)
+            {
+                // Subtle anvil compression vibration on strike
+                float hitSquash = Mathf.Clamp(_qEl * -0.002f, 0f, 0.015f);
+                _heldPartRoot.position = partWorld - new Vector3(0f, hitSquash, 0f);
+                _heldPartRoot.rotation = Quaternion.Euler(partLift * 140f, yawShift, 0f);
+            }
+
+            // 5. Solve LEFT ARM 2-Bone IK: Hold the steel tongs gripping the part FLUSH on the anvil!
+            if (_leftArm != null && _leftArm.rig.root != null)
+            {
+                Vector3 shL = _leftArm.rig.root.TransformPoint(_leftArm.rig.shoulder);
+                Vector3 toShL = (shL - partWorld).normalized;
+                Vector3 tongsDir = new Vector3(toShL.x * 0.86f, 0.28f, toShL.z * 0.94f).normalized;
+                // Left wrist sits 0.62m back along tongs handle from the gripped part, with slight shock recoil from the anvil!
+                Vector3 wristL = partWorld + tongsDir * 0.62f + new Vector3(0f, -_qTo * 0.005f, 0f);
+                SolveArm(_leftArm, wristL, new Vector3(-0.75f, -0.55f, -0.35f));
+
+                Vector3 actualWristL = _leftArm.rig.fore.TransformPoint(_leftArm.rig.wrist - _leftArm.rig.elbow);
+                if (_tongsPivot != null)
+                {
+                    _tongsPivot.position = actualWristL;
+                    Vector3 aim = partWorld - actualWristL;
+                    if (aim.sqrMagnitude > 1e-4f)
+                        _tongsPivot.rotation = Quaternion.LookRotation(aim.normalized, Vector3.up);
+                }
+            }
+
+            // 6. Solve RIGHT ARM 2-Bone IK + Elbow & Shoulder Recoil: Hammer slams DEAD-CENTER onto the held part!
+            if (_rightArm != null && _rightArm.rig.root != null)
+            {
+                Vector3 impactTarget = partWorld + new Vector3(0f, PartThickness * 0.5f, 0f);
+                Vector3 wristUp = _anvilSurfaceWorld + new Vector3(-0.56f, 1.24f, 0.46f);
+                Vector3 wristHit = impactTarget + new Vector3(-0.50f, 0.36f, 0.22f);
+
+                // Curved forging arc (bows slightly outward during downswing) + LIVE shoulder/elbow vertical recoil bounce!
+                float arc = Mathf.Clamp(strike01, -0.22f, 1.0f);
+                Vector3 wristR = Vector3.LerpUnclamped(wristUp, wristHit, arc);
+                wristR.x -= Mathf.Sin(Mathf.Clamp01(arc) * Mathf.PI) * 0.14f;
+                // Visible right-shoulder + elbow rebound lifts the wrist up & back off the anvil on impact!
+                float recoilLift = Mathf.Max(0f, -_qSh * 0.016f - _qEl * 0.012f);
+                wristR += new Vector3(-recoilLift * 0.32f, recoilLift, recoilLift * 0.28f);
+
+                // Elbow hint shifts slightly outward/up with recoil so elbow kickback is unmistakable!
+                Vector3 hintR = new Vector3(0.82f, -0.35f - _qSh * 0.025f, -0.45f);
+                SolveArm(_rightArm, wristR, hintR);
+
+                // Superimpose crisp mechanical elbow & shoulder recoil torque directly onto the solved IK joints!
+                _rightArm.rig.upper.localRotation = _rightArm.rig.upper.localRotation * Quaternion.Euler(_qSh * 0.85f, 0f, -_qSh * 0.30f);
+                _rightArm.rig.fore.localRotation = _rightArm.rig.fore.localRotation * Quaternion.Euler(_qEl * 1.15f, 0f, 0f);
+
+                // Orient hammer cleanly from actual right wrist toward the held part (pitching back on windup & recoil!)
+                Vector3 actualWristR = _rightArm.rig.fore.TransformPoint(_rightArm.rig.wrist - _rightArm.rig.elbow);
+                if (_hammerPivot != null)
+                {
+                    _hammerPivot.position = actualWristR;
+                    Vector3 aim = impactTarget - actualWristR;
+                    if (aim.sqrMagnitude > 1e-4f)
+                    {
+                        Quaternion strikeRot = Quaternion.LookRotation(aim.normalized, Vector3.up);
+                        // On wind-up, cock the heavy hammer head back over the shoulder; at impact (arc=1) it lands flush; on recoil (_qEl<0) it bounces back up!
+                        float cockBack = Mathf.Lerp(-52f, 0f, Mathf.Clamp01(arc)) + _qEl * 1.25f;
+                        _hammerPivot.rotation = strikeRot * Quaternion.Euler(cockBack, 0f, 0f);
+                    }
+                }
+            }
 
             ApplyCamera(t);
+        }
+
+        private static void SolveArm(ArmIK a, Vector3 worldWrist, Vector3 hintArmSpace)
+        {
+            var rig = a.rig;
+            Vector3 w = rig.root.InverseTransformPoint(worldWrist);
+            Vector3 s = rig.shoulder;
+            float l1 = rig.upperLength, l2 = rig.foreLength;
+            Vector3 d = w - s;
+            float dist = Mathf.Clamp(d.magnitude, Mathf.Abs(l1 - l2) + 0.08f, l1 + l2 - 0.005f);
+            Vector3 dir = d.sqrMagnitude > 1e-6f ? d.normalized : Vector3.forward;
+            float along = (l1 * l1 - l2 * l2 + dist * dist) / (2f * dist);
+            float height = Mathf.Sqrt(Mathf.Max(0f, l1 * l1 - along * along));
+            Vector3 bend = Vector3.ProjectOnPlane(hintArmSpace, dir);
+            bend = bend.sqrMagnitude > 1e-6f ? bend.normalized : Vector3.down;
+            Vector3 elbow = s + dir * along + bend * height;
+            Vector3 wrist = s + dir * dist;
+            Vector3 hinge = Vector3.Cross(bend, dir).normalized;
+            Quaternion r1 = Quaternion.LookRotation((elbow - s).normalized, hinge) * Quaternion.Inverse(Quaternion.LookRotation(a.restUpperDir, a.restHinge));
+            rig.upper.localRotation = r1;
+            Quaternion inv = Quaternion.Inverse(r1);
+            Quaternion r2 = Quaternion.LookRotation(inv * (wrist - elbow).normalized, inv * hinge) * Quaternion.Inverse(Quaternion.LookRotation(a.restForeDir, a.restHinge));
+            rig.fore.localRotation = r2;
         }
 
         private void ApplyCamera(float t)
         {
             if (_cam == null) return;
-            // Frame the SEATED Blacksmith Robot (full head-to-boot), glowing anvil, furnace & crucible cleanly on the right side
-            Vector3 focus = transform.position + new Vector3(-1.35f, 1.95f, -0.35f);
-            Vector3 camPos = transform.position + new Vector3(0.95f + Mathf.Sin(t * 0.25f) * 0.30f, 2.55f, -9.2f);
+            // Frame the seated Blacksmith Robot, held glowing part on anvil, hammer recoil & molten crucible cleanly on the right side
+            Vector3 focus = transform.position + new Vector3(-1.30f, 2.25f, -0.30f);
+            Vector3 camPos = transform.position + new Vector3(0.95f + Mathf.Sin(t * 0.25f) * 0.28f, 2.85f, -9.2f);
             _cam.transform.position = camPos;
             _cam.transform.rotation = Quaternion.LookRotation(focus - camPos, Vector3.up);
         }

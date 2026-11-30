@@ -541,8 +541,8 @@ namespace IronFauna.Menu
             MenuUI.Place(header.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -84f), Vector2.zero);
 
             var navRow = MenuUI.NewRect(header.transform, "HubNavBar");
-            MenuUI.Place(navRow, Vector2.zero, new Vector2(0f, 1f), new Vector2(24f, 12f), new Vector2(1260f, -12f));
-            var navLayout = MenuUI.HStack(navRow.gameObject, 10f, 0);
+            MenuUI.Place(navRow, Vector2.zero, new Vector2(0f, 1f), new Vector2(20f, 12f), new Vector2(1380f, -12f));
+            var navLayout = MenuUI.HStack(navRow.gameObject, 8f, 0);
             navLayout.childForceExpandWidth = true;
 
             (HubScreen screen, string label)[] navItems =
@@ -550,6 +550,7 @@ namespace IronFauna.Menu
                 (HubScreen.Shop,        "SHOP"),
                 (HubScreen.Locker,      "LOCKER"),
                 (HubScreen.Forge,       "FORGE"),
+                (HubScreen.Dojo,        "DOJO"),
                 (HubScreen.Trade,       "TRADE"),
                 (HubScreen.Coach,       "COACH"),
                 (HubScreen.BlackMarket, "BLK MKT"),
@@ -557,15 +558,15 @@ namespace IronFauna.Menu
             foreach (var item in navItems)
             {
                 var cap = item.screen;
-                var nb = MenuUI.CreateButton(navRow, item.label, 22, IronFaunaPalette.UiButton, IronFaunaPalette.UiSelect, IronFaunaPalette.UiText, () => SelectHubScreen(cap));
-                MenuUI.Size(nb, 60f, 120f, 1f);
-                var nt = nb.GetComponentInChildren<Text>(); if (nt != null) MenuUI.Fit(nt, 14);
+                var nb = MenuUI.CreateButton(navRow, item.label, 21, IronFaunaPalette.UiButton, IronFaunaPalette.UiSelect, IronFaunaPalette.UiText, () => SelectHubScreen(cap));
+                MenuUI.Size(nb, 60f, 100f, 1f);
+                var nt = nb.GetComponentInChildren<Text>(); if (nt != null) MenuUI.Fit(nt, 13);
                 _hubNavButtons[cap] = nb.targetGraphic as Image;
             }
 
-            _headerInfo = MenuUI.Label(header.transform, "", 23, IronFaunaPalette.UiAccent, TextAnchor.MiddleRight, FontStyle.Bold);
-            MenuUI.Place(_headerInfo.rectTransform, new Vector2(0f, 0f), Vector2.one, new Vector2(1276f, 0f), new Vector2(-620f, 0f));
-            MenuUI.Fit(_headerInfo, 14);
+            _headerInfo = MenuUI.Label(header.transform, "", 22, IronFaunaPalette.UiAccent, TextAnchor.MiddleRight, FontStyle.Bold);
+            MenuUI.Place(_headerInfo.rectTransform, new Vector2(0f, 0f), Vector2.one, new Vector2(1392f, 0f), new Vector2(-620f, 0f));
+            MenuUI.Fit(_headerInfo, 13);
 
             var headerEdge = MenuUI.Panel(header.transform, "HazardEdge", IronFaunaPalette.UiAccent);
             MenuUI.Place(headerEdge.rectTransform, Vector2.zero, new Vector2(1f, 0f), Vector2.zero, new Vector2(0f, 6f));
@@ -654,6 +655,7 @@ namespace IronFauna.Menu
             // Dedicated Full-Screen Hub Stations
             BuildLockerScreen(root);
             BuildForgeScreen(root);
+            BuildDojoScreen(root);
             BuildTradeScreen(root);
             BuildCoachScreen(root);
             BuildBlackMarketScreen(root);

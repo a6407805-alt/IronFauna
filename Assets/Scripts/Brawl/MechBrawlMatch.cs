@@ -347,6 +347,7 @@ namespace IronFauna.Brawl
         {
             _lastHitBy.Clear();
             _pilotsPaid = false;
+            ResetWrestlingState();
             foreach (var f in _fighters)
             {
                 if (f.physGo != null) Destroy(f.physGo);
@@ -1002,6 +1003,9 @@ namespace IronFauna.Brawl
             // 6b. Live keyboard diagram, robot damage outlines (you + target), overhead health bars
             _hudExtras = new BrawlHudExtras();
             _hudExtras.Build(root);
+
+            // 6c. 4-Slot Custom Special Menu Bar + Wrestling 1-2-3 Pinfall Overlay
+            BuildSpecialBarHud(root);
         }
 
         private void TickHudExtras()
@@ -1438,6 +1442,7 @@ namespace IronFauna.Brawl
             TickNetStatus();
 
             UpdateMoveLabel();
+            TickWrestlingAndSpecials(Time.deltaTime);
             TickPopups(Time.unscaledDeltaTime);
             _targetT -= Time.unscaledDeltaTime;
             if (_targetT <= 0f) { _targetT = 0.4f; Retarget(); }
