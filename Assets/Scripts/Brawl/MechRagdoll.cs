@@ -374,6 +374,16 @@ namespace IronFauna.Brawl
             j.autoConfigureConnectedAnchor = false;
             Vector3 anchor = Vector3.zero;
             if (s.name.StartsWith("Foot")) anchor = new Vector3(0f, MechClamshellBuilder.AnkleHeight, 0f);
+            else if (s == _torso)
+            {
+                // Pivot the upper body at the hips, not mid-chest (owner 2026-11-29: "when sprinting the body separates
+                // from the legs"): the torso skeleton carries the hip bar, so a chest-height pivot swung the hips away
+                // from the thighs whenever the torso lagged behind a sprint.
+                Vector3 hips = Vector3.zero;
+                int n = 0;
+                foreach (var l in mech.legRigs) if (l != null && l.thigh != null) { hips += l.thigh.position; n++; }
+                if (n > 0) anchor = s.phys.InverseTransformPoint(hips / n);
+            }
             j.anchor = anchor;
             s.connectedAnchorRest = s.parent.phys.InverseTransformPoint(s.phys.TransformPoint(anchor));
             j.connectedAnchor = s.connectedAnchorRest;
@@ -541,6 +551,7 @@ namespace IronFauna.Brawl
                 MoveLowerBodyChain(k);
                 // keep the torso upright over the hips on top of its joint motor
                 PdRotate(_torso.rb, _torso.target.rotation, 5.5f * balance, 0.9f);
+                LimitTorsoLag();
                 if (ghost.StrikeActive) TickActiveStrikeSweep();
             }
 
@@ -575,6 +586,27 @@ namespace IronFauna.Brawl
                 return true;
             }
             return false;
+        }
+
+        /// <summary>
+        /// Running and sprinting must not leave the chest behind the hips: while standing and not just hit, the physical
+        /// torso may lean at most a few degrees off the walk cycle's torso (more right after a blow, so hits still rock it).
+        /// </summary>
+        private void LimitTorsoLag()
+        {
+            if (_torso == null || _torso.rb == null || _torso.target == null || _torso.detached || _grabbedBy != null) return;
+            float sinceHit = Time.time - _lastHitT;
+            float speed = new Vector2(ghost.Velocity.x, ghost.Velocity.z).magnitude;
+            float maxDev = sinceHit < 0.5f ? 35f : Mathf.Lerp(18f, 7f, Mathf.InverseLerp(2f, 6.5f, speed));
+            Quaternion target = _torso.target.rotation;
+            float dev = Quaternion.Angle(_torso.rb.rotation, target);
+            if (dev <= maxDev) return;
+            Quaternion fixedRot = Quaternion.Slerp(target, _torso.rb.rotation, maxDev / dev);
+            Vector3 anchorWorld = _torso.rb.position + _torso.rb.rotation * Vector3.Scale(_torso.joint != null ? _torso.joint.anchor : Vector3.zero, _torso.phys.lossyScale);
+            _torso.rb.rotation = fixedRot;
+            // keep the hip pivot where it was
+            _torso.rb.position = anchorWorld - fixedRot * Vector3.Scale(_torso.joint != null ? _torso.joint.anchor : Vector3.zero, _torso.phys.lossyScale);
+            _torso.rb.angularVelocity *= 0.5f;
         }
 
         private static void PdRotate(Rigidbody rb, Quaternion target, float freq, float zeta)
