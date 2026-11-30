@@ -162,6 +162,9 @@ namespace IronFauna.Brawl
         private TournamentState _tournament;
         private TournamentBracketOverlay _bracketOverlay;
         private TournamentRepairBay _repairBay;
+        private BrawlIntermission _intermission;
+        private bool _inIntermission;
+        private string _lastBannerText = "";
         private float _bannerT, _resetT = -1f, _targetT;
         private bool _roundWon;
         private float _savedFixedDt;
@@ -206,7 +209,7 @@ namespace IronFauna.Brawl
             _pause.freezeTime = config.netRole == BrawlNetRole.Offline;   // online the fight goes on for everyone else
             _pause.allowRestart = config.netRole != BrawlNetRole.Client && config.mode != BrawlGameMode.TournamentCampaign;
             _pause.allowReturnToLobby = NetHost;
-            _pause.onRestart = StartRound;
+            _pause.onRestart = () => { if (_inIntermission) { _inIntermission = false; _intermission?.Hide(); } StartRound(); };
             _pause.onReturnToLobby = HostReturnToLobby;
             _pause.onQuitToMenu = Exit;
             BuildHud();
@@ -232,6 +235,70 @@ namespace IronFauna.Brawl
             }
         }
 
+        // ------------------------------------------------------------------ round break + garage doors
+        /// <summary>
+        /// Offline brawl / squad / co-op: after each round, an intermission with the garage hub doors (owner 2026-11-29:
+        /// "in between rounds you should be able to access the garage with shop, locker, forge, trade, coach and blk mkt").
+        /// Online rounds keep rolling (the host would stall everyone).
+        /// </summary>
+        private void ShowIntermission()
+        {
+            if (_intermission == null)
+            {
+                _intermission = new BrawlIntermission();
+                _intermission.Build(transform);
+            }
+            _inIntermission = true;
+            if (_pause != null) _pause.lockCursorOnClose = false;
+            Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = true;
+            MenuMusic.Play("brawl");
+            string reward = _rewardText != null && _rewardT > 0f ? _rewardText.text.Replace("\n", "   ") : "";
+            string next = config.mode == BrawlGameMode.CoopCampaign
+                ? (_roundWon ? "NEXT ACT" : "RETRY ACT")
+                : "NEXT ROUND";
+            _intermission.Show(string.IsNullOrEmpty(_lastBannerText) ? "ROUND OVER" : _lastBannerText, reward, next, NextRoundFromIntermission, OpenGarageHub, Exit);
+        }
+
+        private void NextRoundFromIntermission()
+        {
+            _inIntermission = false;
+            _intermission?.Hide();
+            if (_pause != null) _pause.lockCursorOnClose = true;
+            Cursor.lockState = CursorLockMode.Locked;
+            Cursor.visible = false;
+            AdvanceCampaignAct();
+            StartRound();
+        }
+
+        private void AdvanceCampaignAct()
+        {
+            if (config.mode != BrawlGameMode.CoopCampaign || !_roundWon) return;
+            int best = PlayerPrefs.GetInt("IronFauna.CoopMaxAct", 0);
+            int nextUnlocked = Mathf.Clamp(config.campaignAct + 1, 0, CampaignActStages.Length - 1);
+            if (nextUnlocked > best) { PlayerPrefs.SetInt("IronFauna.CoopMaxAct", nextUnlocked); PlayerPrefs.Save(); }
+            config.campaignAct = (config.campaignAct + 1) % CampaignActStages.Length;
+            _roundWon = false;   // only advance once
+        }
+
+        /// <summary>Opens the garage on one hub screen (0 SHOP, 1 LOCKER, 2 FORGE, 3 TRADE, 4 COACH, 5 BLK MKT).</summary>
+        private void OpenGarageHub(int hubScreen)
+        {
+            var menu = FindAnyObjectByType<IronFaunaMenuRoot>(FindObjectsInactive.Include);
+            if (menu == null) return;
+            int activePilot = IronFauna.Pilots.PilotStore.SlotPilotIndex(0);
+            if (activePilot >= 0) IronFauna.Pilots.PilotStore.GaragePilotIndex = activePilot;
+            _inLobbyGarage = true;
+            _lobbyOverlay?.Hide();
+            _bracketOverlay?.Hide();
+            _repairBay?.Hide();
+            _intermission?.Hide();
+            bool tournament = config.mode == BrawlGameMode.TournamentCampaign && _tournament != null;
+            string back = _inLobby ? "BACK TO LOBBY" : tournament ? "BACK TO BRACKET" : "BACK TO ROUND BREAK";
+            string save = _inLobby ? "SAVE & LOBBY" : tournament ? "SAVE & BRACKET" : "SAVE & BACK";
+            menu.OpenFromMatchAt(OnReturnedFromLobbyGarage, hubScreen, back, save);
+        }
+
         private void ShowTournamentBracket()
         {
             if (_bracketOverlay == null || _tournament == null) return;
@@ -249,7 +316,8 @@ namespace IronFauna.Brawl
                 onNewTournament: () => { _tournament.GenerateNewBracket(_loadout); ShowTournamentBracket(); },
                 onMainMenu: Exit,
                 onRepairBay: ShowRepairBay,
-                onGarage: () => OpenLobbyGarage(false));
+                onGarage: () => OpenLobbyGarage(false),
+                onHub: OpenGarageHub);
         }
 
         private void ShowRepairBay()
@@ -979,6 +1047,7 @@ namespace IronFauna.Brawl
         {
             if (broadcast && NetHost && _net.Players.Count > 0)
                 _net.SendToAll(MechBrawlNet.PBanner, w => { w.Write(text ?? ""); w.Write(seconds); }, true);
+            _lastBannerText = text ?? "";
             if (_banner == null) return;
             _banner.text = text;
             _bannerT = seconds;
@@ -1264,7 +1333,7 @@ namespace IronFauna.Brawl
             }
             if (_hudRoot != null)
             {
-                bool showHud = !_inLobby && !_inLobbyGarage
+                bool showHud = !_inLobby && !_inLobbyGarage && !_inIntermission
                     && (_bracketOverlay == null || !_bracketOverlay.IsVisible)
                     && (_repairBay == null || !_repairBay.IsVisible);
                 if (_hudRoot.gameObject.activeSelf != showHud) _hudRoot.gameObject.SetActive(showHud);
@@ -1296,6 +1365,13 @@ namespace IronFauna.Brawl
                 return;
             }
 
+            if (_inIntermission)
+            {
+                bool go = (kb != null && kb.enterKey.wasPressedThisFrame)
+                    || (Gamepad.current != null && Gamepad.current.buttonSouth.wasPressedThisFrame);
+                if (go) NextRoundFromIntermission();
+                return;
+            }
             if (_bracketOverlay != null && _bracketOverlay.IsVisible)
             {
                 bool confirm = (kb != null && (kb.enterKey.wasPressedThisFrame || kb.spaceKey.wasPressedThisFrame))
@@ -1494,13 +1570,12 @@ namespace IronFauna.Brawl
                         ShowTournamentBracket();
                         return;
                     }
-                    if (config.mode == BrawlGameMode.CoopCampaign && _roundWon)
+                    if (!NetHost && !NetClient)
                     {
-                        int best = PlayerPrefs.GetInt("IronFauna.CoopMaxAct", 0);
-                        int nextUnlocked = Mathf.Clamp(config.campaignAct + 1, 0, CampaignActStages.Length - 1);
-                        if (nextUnlocked > best) { PlayerPrefs.SetInt("IronFauna.CoopMaxAct", nextUnlocked); PlayerPrefs.Save(); }
-                        config.campaignAct = (config.campaignAct + 1) % CampaignActStages.Length;
+                        ShowIntermission();   // garage doors between rounds; NEXT ROUND starts the next one
+                        return;
                     }
+                    AdvanceCampaignAct();
                     StartRound();
                 }
             }

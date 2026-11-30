@@ -352,6 +352,19 @@ namespace IronFauna.Menu
             if (openPilotsFirst) ShowPilots(); else ShowGarage();
         }
 
+        /// <summary>
+        /// Between rounds (owner 2026-11-29: "in between rounds you should be able to access the garage with shop,
+        /// locker, forge, trade, coach and blk mkt"): opens the garage straight on one hub screen.
+        /// hubScreen: -1 = the garage build itself, 0 SHOP, 1 LOCKER, 2 FORGE, 3 TRADE, 4 COACH, 5 BLK MKT.
+        /// </summary>
+        public void OpenFromMatchAt(Action<MechLoadout> onReturn, int hubScreen, string backLabel, string fightLabel)
+        {
+            OpenFromMatch(onReturn, false);
+            if (_garageBackBtnText != null && !string.IsNullOrEmpty(backLabel)) _garageBackBtnText.text = backLabel;
+            if (_garageFightBtnText != null && !string.IsNullOrEmpty(fightLabel)) _garageFightBtnText.text = fightLabel;
+            if (hubScreen >= 0 && hubScreen <= (int)HubScreen.BlackMarket) SelectHubScreen((HubScreen)hubScreen);
+        }
+
         public void ForceCloseLobbyGarage()
         {
             if (_onReturnToMatch == null) return;

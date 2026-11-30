@@ -305,6 +305,10 @@ namespace IronFauna.Brawl
                     RefreshLobbyUi();
                 }
             }
+            else if (_inIntermission)
+            {
+                ShowIntermission();
+            }
             else if (config.mode == BrawlGameMode.TournamentCampaign && _tournament != null)
             {
                 ShowTournamentBracket();

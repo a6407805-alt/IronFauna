@@ -293,7 +293,8 @@ namespace IronFauna.Brawl
             UnityAction onNewTournament,
             UnityAction onMainMenu,
             UnityAction onRepairBay = null,
-            UnityAction onGarage = null)
+            UnityAction onGarage = null,
+            System.Action<int> onHub = null)
         {
             if (_canvas == null || state == null) return;
 
@@ -351,7 +352,7 @@ namespace IronFauna.Brawl
             var scoutRule = MenuUI.Panel(scoutPanel.transform, "ScoutTopRule", state.tournamentWon ? IronFaunaPalette.HazardYellow : IronFaunaPalette.CrimsonFront);
             MenuUI.Place(scoutRule.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -5f), Vector2.zero);
 
-            BuildScoutingCard(scoutPanel.transform, state, localPlayers, onFight, onRematch, onNewTournament, onMainMenu, onRepairBay, onGarage);
+            BuildScoutingCard(scoutPanel.transform, state, localPlayers, onFight, onRematch, onNewTournament, onMainMenu, onRepairBay, onGarage, onHub);
 
             // Bottom Ticker Bar (last simulated results + controls hint)
             var footer = MenuUI.Panel(_contentRoot, "FooterBar", IronFaunaPalette.WithAlpha(IronFaunaPalette.DarkIron, 0.92f));
@@ -431,7 +432,8 @@ namespace IronFauna.Brawl
             UnityAction onNewTournament,
             UnityAction onMainMenu,
             UnityAction onRepairBay,
-            UnityAction onGarage)
+            UnityAction onGarage,
+            System.Action<int> onHub = null)
         {
             var stack = MenuUI.NewRect(parent, "ScoutStack");
             MenuUI.Place(stack, Vector2.zero, Vector2.one, new Vector2(24f, 24f), new Vector2(-24f, -24f));
@@ -514,7 +516,8 @@ namespace IronFauna.Brawl
             {
                 AddActionButton(stack, "REMATCH BOUT", IronFaunaPalette.CrimsonFront, IronFaunaPalette.OrangeJointCore, IronFaunaPalette.UiText, onRematch);
                 if (onRepairBay != null) AddActionButton(stack, $"REPAIR BAY  ({g.credits:N0} CR)", IronFaunaPalette.UiSelect, IronFaunaPalette.CyanEnergy, IronFaunaPalette.UiText, onRepairBay);
-                if (onGarage != null) AddActionButton(stack, "CUSTOMIZE IN GARAGE", IronFaunaPalette.UiButton, IronFaunaPalette.CyanEnergy, IronFaunaPalette.UiText, onGarage);
+                if (onHub != null) BrawlIntermission.HubDoors(stack, onHub, 44f);
+                else if (onGarage != null) AddActionButton(stack, "CUSTOMIZE IN GARAGE", IronFaunaPalette.UiButton, IronFaunaPalette.CyanEnergy, IronFaunaPalette.UiText, onGarage);
                 AddActionButton(stack, "NEW TOURNAMENT", IronFaunaPalette.UiButton, IronFaunaPalette.UiSelect, IronFaunaPalette.UiText, onNewTournament);
                 AddActionButton(stack, "MAIN MENU", IronFaunaPalette.UiButton, IronFaunaPalette.UiSelect, IronFaunaPalette.UiText, onMainMenu);
             }
@@ -523,7 +526,8 @@ namespace IronFauna.Brawl
                 string fightLabel = state.IsFinalRound ? "FACE THE GRAND MASTER" : state.currentRound == TournamentState.MiniBossRound ? "FIGHT THE MINI-BOSS" : "ENTER RING (FIGHT)";
                 AddActionButton(stack, fightLabel, IronFaunaPalette.CrimsonFront, IronFaunaPalette.OrangeJointCore, IronFaunaPalette.UiText, onFight);
                 if (onRepairBay != null) AddActionButton(stack, $"REPAIR BAY  ({g.credits:N0} CR)", IronFaunaPalette.UiSelect, IronFaunaPalette.CyanEnergy, IronFaunaPalette.UiText, onRepairBay);
-                if (onGarage != null) AddActionButton(stack, "CUSTOMIZE IN GARAGE", IronFaunaPalette.UiButton, IronFaunaPalette.CyanEnergy, IronFaunaPalette.UiText, onGarage);
+                if (onHub != null) BrawlIntermission.HubDoors(stack, onHub, 44f);
+                else if (onGarage != null) AddActionButton(stack, "CUSTOMIZE IN GARAGE", IronFaunaPalette.UiButton, IronFaunaPalette.CyanEnergy, IronFaunaPalette.UiText, onGarage);
                 AddActionButton(stack, "MAIN MENU", IronFaunaPalette.UiButton, IronFaunaPalette.UiSelect, IronFaunaPalette.UiText, onMainMenu);
             }
         }

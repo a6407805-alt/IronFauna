@@ -62,10 +62,10 @@ namespace IronFauna.Brawl
                     return new Look
                     {
                         zenith = P.IndoorFogShowroom, horizon = P.IndoorFogShowroom, below = P.ShowroomTrim, sun = P.StageWhite,
-                        sunPitch = 72f, sunYaw = 20f, sunIntensity = 1.4f, fillIntensity = 0.6f,
-                        ambSky = P.ShowroomTile * 0.85f, ambEquator = P.IndoorFogShowroom * 0.8f, ambGround = P.ShowroomTrim,
-                        fog = P.IndoorFogShowroom, fogStart = 20f, fogEnd = 190f, clouds = 0f, filter = P.StageWhite,
-                        exposure = 0.05f, contrast = 10f, saturation = 8f, bloom = 0.6f, bloomThreshold = 1.1f, vignette = 0.25f, temperature = 0f,
+                        sunPitch = 72f, sunYaw = 20f, sunIntensity = 1.1f, fillIntensity = 0.35f,
+                        ambSky = P.ShowroomTile * 0.6f, ambEquator = P.IndoorFogShowroom * 0.8f, ambGround = P.ShowroomTrim,
+                        fog = P.IndoorFogShowroom * 0.7f, fogStart = 30f, fogEnd = 320f, clouds = 0f, filter = P.StageWhite,
+                        exposure = -0.75f, contrast = 16f, saturation = 12f, bloom = 0.3f, bloomThreshold = 1.4f, vignette = 0.3f, temperature = 0f,
                         groundMetal = 0.05f, sky = SkyKind.Day, fx = Fx.Dust,
                     };
                 case BrawlStageId.FightClub:
@@ -202,7 +202,7 @@ namespace IronFauna.Brawl
                 {
                     float tx = Mathf.Repeat(x / 1.5f, 1f), tz = Mathf.Repeat(z / 1.5f, 1f);
                     bool joint = Mathf.Min(Mathf.Min(tx, 1f - tx), Mathf.Min(tz, 1f - tz)) * 1.5f < 0.015f;
-                    col = P.ShowroomTile * (0.95f + 0.05f * Hash(Mathf.FloorToInt(x / 1.5f), Mathf.FloorToInt(z / 1.5f), 7));
+                    col = P.ShowroomTile * 0.8f * (0.95f + 0.05f * Hash(Mathf.FloorToInt(x / 1.5f), Mathf.FloorToInt(z / 1.5f), 7));
                     if (joint) col *= 0.82f;
                     // the brand roundel in the middle and a red walkway ring
                     if (Mathf.Abs(d - 4.2f) < 0.28f || Mathf.Abs(d - 13.6f) < 0.12f) col = P.DealerRed;
@@ -457,7 +457,7 @@ namespace IronFauna.Brawl
             veilMat.SetTexture("_BaseMap", tex);
             veilMat.mainTexture = tex;
             var tint = fogCol;
-            tint.a = indoor ? 0.22f : stage == BrawlStageId.SkyscraperRooftop ? 0.1f : 0.16f;
+            tint.a = stage == BrawlStageId.CarDealership ? 0.07f : indoor ? 0.18f : stage == BrawlStageId.SkyscraperRooftop ? 0.1f : 0.16f;
             veilMat.SetColor("_BaseColor", tint);
             veilMat.color = tint;
             float[] heights = stage == BrawlStageId.SkyscraperRooftop ? new[] { 0.2f, 1.1f, -25f, -70f } : new[] { 0.15f, 0.8f, 1.7f, 3f };
@@ -896,7 +896,7 @@ namespace IronFauna.Brawl
                 foreach (float rr in new[] { 12f, 24f, 36f })
                     panels.Box(new Vector3(Mathf.Cos(a) * rr, top + 10.95f, Mathf.Sin(a) * rr), new Vector3(3.6f, 0.06f, 1.1f), -a * Mathf.Rad2Deg);
             }
-            var pgo = panels.Spawn(root, "CeilingLights", Emissive(P.StageWhite, 2.2f, P.StageWhite));
+            var pgo = panels.Spawn(root, "CeilingLights", Emissive(P.StageWhite, 1.1f, P.StageWhite));
             pgo.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
             // glass curtain wall with the lot outside: rows of stock cars, flag poles, tube men, balloons
             PanelRing(root, "CurtainGlass", 44f, top, 11f, 40, 0.15f, Glass(P.AquaGlass, 0.12f), false);
@@ -990,7 +990,7 @@ namespace IronFauna.Brawl
             for (int i = 0; i < 4; i++)
             {
                 float a = (i + 0.5f) / 4f * Mathf.PI * 2f;
-                PointLight(root, "ShowroomLight", new Vector3(Mathf.Cos(a) * 16f, top + 9f, Mathf.Sin(a) * 16f), P.StageWhite, 3.5f, 26f);
+                PointLight(root, "ShowroomLight", new Vector3(Mathf.Cos(a) * 16f, top + 9f, Mathf.Sin(a) * 16f), P.StageWhite, 2f, 26f);
             }
         }
 
