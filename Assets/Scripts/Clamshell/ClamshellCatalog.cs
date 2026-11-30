@@ -264,7 +264,8 @@ namespace IronFauna.Clamshell
 
         public static PartRarity Rarity(ClamshellSetArchetype style) => BaseStyleRarities[Index(style)];
         public static PartVfxKind Vfx(ClamshellSetArchetype style) => VfxKinds[Index(style)];
-        public static string UniqueTrait(ClamshellSetArchetype style) => UniqueTraits[Index(style)];
+        /// <summary>The set's fight effect name (SetTraitCatalog, owner 2026-11-29), e.g. "IGNITE".</summary>
+        public static string UniqueTrait(ClamshellSetArchetype style) => "FIGHT EFFECT: " + SetTraitCatalog.Get(style).traitName;
 
         /// <summary>Pilot level required to buy/unlock a tier. Level 0 starters can buy Common, Uncommon, and Rare!</summary>
         public static int RequiredLevel(PartRarity r)
@@ -411,7 +412,9 @@ namespace IronFauna.Clamshell
             return $"{StyleMotifs[i]} {SlotNouns[si]}";
         }
 
-        public static string Perk(ClamshellSetArchetype style) => Perks[Index(style)];
+        /// <summary>What the set does in a fight (real, see SetTraitCatalog / MechSetTraits) + its build flavour.</summary>
+        public static string Perk(ClamshellSetArchetype style) =>
+            SetTraitCatalog.Get(style).description + " Full effect at 16 halves (half the robot). " + Perks[Index(style)];
         public static PartStats Stats(ClamshellSetArchetype style) => StyleBaseStats[Index(style)];
 
         public static ClamshellSetArchetype Cycle(ClamshellSetArchetype style, int delta)

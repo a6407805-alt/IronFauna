@@ -97,7 +97,7 @@ namespace IronFauna.Clamshell
 
         public static Trait Get(ClamshellSetArchetype set) => All[Mathf.Clamp((int)set, 0, All.Length - 1)];
 
-        /// <summary>Halves of each set on a loadout (arms and legs count twice, like the stats).</summary>
+        /// <summary>Halves of each set on a loadout (arms and legs count twice, like the stats; empty sockets count for nothing).</summary>
         public static int[] CountHalves(MechLoadout l)
         {
             var counts = new int[ClamshellCatalog.SetCount];
@@ -105,6 +105,7 @@ namespace IronFauna.Clamshell
             for (int i = 0; i < MechLoadout.SlotCount; i++)
             {
                 var slot = (ClamshellSlot)i;
+                if (l.IsSlotEmpty(slot)) continue;   // bare wireframe socket: no armor, no effect
                 counts[(int)l.Get(slot)] += MechLoadout.SlotMultiplicity(slot);
             }
             return counts;

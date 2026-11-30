@@ -97,6 +97,7 @@ namespace IronFauna.Menu
         private Text _headerInfo;
         private Text _selectedTitle;
         private Text _selectedPerk;
+        private Text _setEffectsLine;
         private Text _saveStatus;
         private Text _titleFooter;
         private readonly Dictionary<string, KeyValuePair<RectTransform, Text>> _statBars = new Dictionary<string, KeyValuePair<RectTransform, Text>>();
@@ -596,6 +597,9 @@ namespace IronFauna.Menu
             AddStat(statsStack, "Speed");
             AddStat(statsStack, "Power");
             AddStat(statsStack, "Stamina");
+            // armor-set fight effects of this build and how strong each is (owner 2026-11-29)
+            _setEffectsLine = MenuUI.Label(statsStack, "", 17, IronFaunaPalette.HazardYellow, TextAnchor.UpperLeft, FontStyle.Bold);
+            MenuUI.Size(_setEffectsLine, 50f);
             var gap = MenuUI.NewRect(statsStack, "Gap");
             MenuUI.Size(gap, 8f);
             _selectedTitle = MenuUI.Label(statsStack, "SELECTED PART", 24, IronFaunaPalette.UiAccent, TextAnchor.MiddleLeft, FontStyle.Bold);
@@ -756,15 +760,14 @@ namespace IronFauna.Menu
         {
             var mech = _stage.Mech;
             bool inRing = _pit != null;
+            // Center the robot dead-center in the open gap between PartsColumn (800px left) and StatsColumn (552px right)
             switch (_tab)
             {
-                // Offsets keep the mech centred in the gap between the parts column and the stats column,
-                // and inside the boxing ring ropes when docked in the pit!
-                case Tab.Head: _stage.Frame(mech.NeckHeight + 0.3f, inRing ? 3.8f : 4.2f, 0.2f); break;
-                case Tab.Body: _stage.Frame(mech.ChestHeight - 0.3f, inRing ? 5.2f : 6.0f, 0.25f); break;
-                case Tab.Arms: _stage.Frame(mech.ChestHeight - 0.5f, inRing ? 5.4f : 6.0f, 0.25f); break;
-                case Tab.Legs: _stage.Frame(mech.HipHeight * 0.52f, inRing ? 5.6f : 6.5f, 0.25f); break;
-                default: _stage.Frame(mech.HipHeight + 0.45f, inRing ? 7.6f : 10f, 0.35f); break;
+                case Tab.Head: _stage.Frame(mech.NeckHeight + 0.3f, inRing ? 4.0f : 4.2f, 0.14f); break;
+                case Tab.Body: _stage.Frame(mech.ChestHeight - 0.3f, inRing ? 5.4f : 6.0f, 0.18f); break;
+                case Tab.Arms: _stage.Frame(mech.ChestHeight - 0.5f, inRing ? 5.6f : 6.0f, 0.18f); break;
+                case Tab.Legs: _stage.Frame(mech.HipHeight * 0.52f, inRing ? 5.8f : 6.5f, 0.18f); break;
+                default: _stage.Frame(mech.HipHeight + 0.50f, inRing ? 7.8f : 9.8f, 0.22f); break;
             }
         }
 
@@ -1111,6 +1114,11 @@ namespace IronFauna.Menu
             SetStat("Speed", stats.speed, 260f);
             SetStat("Power", stats.firepower, 260f);
             SetStat("Stamina", stats.cooling, 260f);
+            if (_setEffectsLine != null)
+            {
+                string fx = SetTraitCatalog.ActiveSummary(_loadout, 3);
+                _setEffectsLine.text = string.IsNullOrEmpty(fx) ? "ARMOR EFFECTS: none (bare endoskeleton)" : "ARMOR EFFECTS: " + fx;
+            }
 
             int scrap = pilot != null ? pilot.scrap : 0;
             int lv = pilot != null ? pilot.Level : 0;

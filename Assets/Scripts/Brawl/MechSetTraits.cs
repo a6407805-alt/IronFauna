@@ -17,6 +17,7 @@ namespace IronFauna.Brawl
         private MechRagdoll _r;
         private readonly float[] _s = new float[ClamshellCatalog.SetCount];
         private ClamshellSetArchetype _armSet, _legSet;
+        private const ClamshellSetArchetype EmptyLimb = (ClamshellSetArchetype)(-1);   // bare arm / leg: plain sparks only
 
         // ---- outgoing / incoming multipliers read by MechRagdoll
         public float IncomingMul { get; private set; } = 1f;     // Bastion
@@ -93,10 +94,11 @@ namespace IronFauna.Brawl
         private static ClamshellSetArchetype Dominant(MechLoadout l, ClamshellSlot from, ClamshellSlot to)
         {
             var counts = new int[ClamshellCatalog.SetCount];
-            for (int i = (int)from; i <= (int)to; i++) counts[(int)l.Get((ClamshellSlot)i)]++;
-            int best = 0;
-            for (int i = 1; i < counts.Length; i++) if (counts[i] > counts[best]) best = i;
-            return (ClamshellSetArchetype)best;
+            for (int i = (int)from; i <= (int)to; i++)
+                if (!l.IsSlotEmpty((ClamshellSlot)i)) counts[(int)l.Get((ClamshellSlot)i)]++;
+            int best = -1;
+            for (int i = 0; i < counts.Length; i++) if (counts[i] > 0 && (best < 0 || counts[i] > counts[best])) best = i;
+            return best < 0 ? EmptyLimb : (ClamshellSetArchetype)best;
         }
 
         private void OnDestroy()
@@ -150,7 +152,7 @@ namespace IronFauna.Brawl
             if (victim == null) return;
             bool kick = _r != null && _r.ghost != null && _r.ghost.StrikeIsKick;
             var limbSet = kick ? _legSet : _armSet;
-            MechSetEffects.Burst(SetTraitCatalog.Get(limbSet).strike, point, dir, 1f);
+            if (limbSet != EmptyLimb) MechSetEffects.Burst(SetTraitCatalog.Get(limbSet).strike, point, dir, 1f);
 
             var vt = victim.Traits;
             Transform body = victim.TorsoTransform;

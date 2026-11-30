@@ -64,6 +64,11 @@ namespace IronFauna.Menu
             Mech.buildOnStart = false;
             Mech.showcasePose = true;
 
+            _targetYaw = yaw;
+            _targetPitch = pitch;
+            _targetDistance = distance;
+            _targetFocus = focusHeight;
+            _targetOffset = screenOffset;
             SnapCamera();
         }
 
@@ -108,11 +113,11 @@ namespace IronFauna.Menu
 
         public void SnapCamera()
         {
-            _targetYaw = yaw;
-            _targetPitch = pitch;
-            _targetDistance = distance;
-            _targetFocus = focusHeight;
-            _targetOffset = screenOffset;
+            yaw = _targetYaw;
+            pitch = _targetPitch;
+            distance = _targetDistance;
+            focusHeight = _targetFocus;
+            screenOffset = _targetOffset;
             ApplyCamera();
         }
 
@@ -164,6 +169,11 @@ namespace IronFauna.Menu
                 RenderSettings.fogStartDistance = 16f;
                 RenderSettings.fogEndDistance = 42f;
             }
+            _targetYaw = yaw;
+            _targetPitch = pitch;
+            _targetDistance = distance;
+            _targetFocus = focusHeight;
+            _targetOffset = screenOffset;
             SnapCamera();
         }
 

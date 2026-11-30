@@ -101,10 +101,21 @@ namespace IronFauna.Menu
             }
             Box(crucible, "PourSpout", new Vector3(-0.98f, 1.88f, -0.25f), new Vector3(0.45f, 0.18f, 0.30f), IronFaunaPalette.OrangeJointCore, true);
 
-            // 4. The Blacksmith Robot (heavy foundry build!)
+            // 3c. Heavy Welded Steel Foundry Stool / Bench for the Seated Blacksmith Robot!
+            var stool = new GameObject("FoundryStool").transform;
+            stool.SetParent(transform, false);
+            stool.localPosition = new Vector3(0.15f, 0f, 0.38f);
+            Box(stool, "StoolSeat", new Vector3(0f, 1.24f, 0f), new Vector3(1.55f, 0.20f, 1.15f), IronFaunaPalette.SteelDark);
+            Box(stool, "StoolPad", new Vector3(0f, 1.36f, 0f), new Vector3(1.40f, 0.08f, 1.00f), IronFaunaPalette.FoundryRust);
+            for (int lx = -1; lx <= 1; lx += 2)
+                for (int lz = -1; lz <= 1; lz += 2)
+                    Box(stool, $"StoolLeg_{lx}_{lz}", new Vector3(lx * 0.62f, 0.60f, lz * 0.42f), new Vector3(0.16f, 1.20f, 0.16f), IronFaunaPalette.DarkIron);
+            Box(stool, "StoolCrossbar", new Vector3(0f, 0.45f, 0f), new Vector3(1.20f, 0.10f, 0.80f), IronFaunaPalette.GunmetalFrame);
+
+            // 4. The Seated Blacksmith Robot (heavy foundry build sitting on the steel stool!)
             var smithGo = new GameObject("BlacksmithMech");
             smithGo.transform.SetParent(transform, false);
-            smithGo.transform.localPosition = new Vector3(0.15f, 0f, 0.15f);
+            smithGo.transform.localPosition = new Vector3(0.15f, -0.82f, 0.35f);
             smithGo.transform.localRotation = Quaternion.Euler(0f, 180f, 0f); // faces -Z toward the anvil & camera
             _smith = smithGo.AddComponent<MechClamshellBuilder>();
             _smith.buildOnStart = false;
@@ -123,6 +134,18 @@ namespace IronFauna.Menu
             _smith.ApplyLoadout(loadout);
             _smith.showcasePose = false;
             _smith.RebuildMech();
+
+            // Pose the Blacksmith Robot sitting firmly on the foundry bench (thighs forward, calves down to floor)
+            if (_smith.legRigs != null)
+            {
+                foreach (var leg in _smith.legRigs)
+                {
+                    if (leg == null) continue;
+                    if (leg.thigh != null) leg.thigh.localRotation = Quaternion.Euler(-84f, 0f, 0f);
+                    if (leg.calf != null) leg.calf.localRotation = Quaternion.Euler(86f, 0f, 0f);
+                    if (leg.foot != null) leg.foot.localRotation = Quaternion.Euler(-2f, 0f, 0f);
+                }
+            }
 
             _torso = _smith.bodyRoot;
             _head = _smith.headRoot;
@@ -194,7 +217,7 @@ namespace IronFauna.Menu
             if (_cam != null)
             {
                 _cam.backgroundColor = IronFaunaPalette.FoundrySkyZenith;
-                _cam.fieldOfView = 32f;
+                _cam.fieldOfView = 36f;
                 ApplyCamera(0f);
             }
         }
@@ -295,9 +318,9 @@ namespace IronFauna.Menu
         private void ApplyCamera(float t)
         {
             if (_cam == null) return;
-            // Frame the Blacksmith Robot & glowing anvil cleanly on the right side of the screen (left half holds Forge recipes)
-            Vector3 focus = transform.position + new Vector3(-1.55f, 2.05f, -0.55f);
-            Vector3 camPos = transform.position + new Vector3(1.1f + Mathf.Sin(t * 0.25f) * 0.35f, 2.85f, -7.8f);
+            // Frame the SEATED Blacksmith Robot (full head-to-boot), glowing anvil, furnace & crucible cleanly on the right side
+            Vector3 focus = transform.position + new Vector3(-1.35f, 1.95f, -0.35f);
+            Vector3 camPos = transform.position + new Vector3(0.95f + Mathf.Sin(t * 0.25f) * 0.30f, 2.55f, -9.2f);
             _cam.transform.position = camPos;
             _cam.transform.rotation = Quaternion.LookRotation(focus - camPos, Vector3.up);
         }
