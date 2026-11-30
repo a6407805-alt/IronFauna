@@ -15,10 +15,11 @@ namespace IronFauna.Menu
     {
         private const float Level = 0.55f;       // tracks are mastered loud; this sits under the UI sounds
         private const float FightLevel = 0.42f;  // fight music sits under the impacts and the announcer
-        // Fight rotation: six original high-energy tracks in Resources/Music (all fight_*.ogg files are in the project)
+        // Fight rotation (owner 2026-11-29: hardstyle and acid cut, "I like industrial, make more like that"):
+        // the four industrial electro-metal tracks alternate with the EDM ones
         private static readonly string[] FightTracks =
         {
-            "fight_hardstyle", "fight_bigroom", "fight_industrial", "fight_wobble", "fight_acid", "fight_dnb",
+            "fight_industrial", "fight_bigroom", "fight_foundry", "fight_wobble", "fight_overdrive", "fight_dnb", "fight_scrapheap",
         };
         private int _fightIndex = -1;
         private const float FadeIn = 0.45f, FadeOut = 0.8f;   // volume units per second

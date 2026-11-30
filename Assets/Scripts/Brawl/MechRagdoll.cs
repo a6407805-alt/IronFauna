@@ -220,7 +220,40 @@ namespace IronFauna.Brawl
                 ghost.dodgeSpeed = loadout.legWeight == MechWeightClass.Heavy ? 6.6f : loadout.legWeight == MechWeightClass.Light ? 9.2f : 8f;
                 ghost.stamina = ghost.staminaMax;
             }
+            Traits = MechSetTraits.Apply(this, loadout);   // armor-set fight effects (owner 2026-11-29)
         }
+
+        // ------------------------------------------------------------------ armor-set fight effects (MechSetTraits)
+        /// <summary>This robot's armor-set effects (fire, frost, shock, repair...), set by ApplyLoadoutStats.</summary>
+        public MechSetTraits Traits { get; private set; }
+        public Transform TorsoTransform => _torso != null && _torso.phys != null ? _torso.phys : transform;
+
+        public void ScalePoise(float mult)
+        {
+            poiseMax = Mathf.Round(poiseMax * mult);
+            _poise = poiseMax;
+        }
+
+        public void ScaleLimbs(float mult)
+        {
+            foreach (LimbId id in Enum.GetValues(typeof(LimbId)))
+            {
+                if (id == LimbId.None || !_limbMax.ContainsKey(id)) continue;
+                _limbMax[id] *= mult;
+                _limbHealth[id] = _limbMax[id];
+            }
+        }
+
+        /// <summary>Burning and other damage over time (host): hull only, can knock out.</summary>
+        public void ApplyStatusDamage(float amount)
+        {
+            if (IsKO || netPuppet || amount <= 0f) return;
+            health -= amount;
+            if (health <= 0f) KnockOut();
+        }
+
+        /// <summary>Shows a combat cue popup (SHOCKED, MISSILE...) for a set effect.</summary>
+        public void RaiseCue(MechRagdoll attacker, Vector3 point, string cue) => CombatCue?.Invoke(this, attacker, point, cue);
 
         private static string Side(int side) => side < 0 ? "_L" : "_R";
 
@@ -615,9 +648,9 @@ namespace IronFauna.Brawl
                     }
                     if (ghost.Blocking)
                     {
-                        ghost.OnBlocked(damage, atk.StrikeGuardBreak, dir);
+                        ghost.OnBlocked(damage, atk.StrikeGuardBreak * (attacker.Traits != null ? attacker.Traits.GuardBreakMul : 1f), dir);   // Driller
                         atk.OnStrikeBlocked();
-                        health -= damage * 0.08f;   // chip damage only: no limb damage, no armor shed
+                        health -= damage * 0.08f * (Traits != null ? Traits.ChipMul : 1f);   // chip damage only (Aegis cuts it)
                         _lastHitT = Time.time;
                         seg.rb.AddForceAtPosition(dir.normalized * damage * 1.5f, point, ForceMode.Impulse);
                         EmitHitSparks(point, 0.25f);
@@ -636,8 +669,17 @@ namespace IronFauna.Brawl
                 poiseMult = 1.5f;
                 cue = "COUNTER";
             }
+            // armor-set effects: the attacker's Ronin / Salvo / Oni / Tempest, this robot's Bastion, Voltaic poise damage
+            if (attacker.Traits != null)
+            {
+                damage = attacker.Traits.ModifyOutgoing(this, damage, cue != null, point, dir);
+                poiseMult *= attacker.Traits.PoiseDmgMul;
+            }
+            if (Traits != null) damage *= Traits.IncomingMul;
             ReceiveStrike(attacker, seg, point, dir, damage, power, poiseMult);
             if (cue != null) CombatCue?.Invoke(this, attacker, point, cue);
+            attacker.Traits?.AfterLanded(this, point, dir, false);
+            Traits?.OnStruck(point, dir);
         }
 
         /// <summary>victim, attacker, point, cue ("PARRY", "BLOCK", "GUARD BREAK", "COUNTER", "RIPOSTE", "EVADE")</summary>
@@ -668,7 +710,9 @@ namespace IronFauna.Brawl
             LimbId targetLimb = seg.limb;   // torso hits wear down the hull, not a random limb
             if (targetLimb != LimbId.None && !_lost.Contains(targetLimb))
             {
-                float limbDmg = damage * (seg.limb != LimbId.None ? (headShot ? 0.8f : 0.9f) : 0.5f) * tearMult;
+                float limbDmg = damage * (seg.limb != LimbId.None ? (headShot ? 0.8f : 0.9f) : 0.5f) * tearMult
+                                * (attacker != null && attacker.Traits != null ? attacker.Traits.LimbDmgMul : 1f)   // Ripjaw
+                                * (Traits != null ? Traits.CorrodeMul : 1f);                                       // Venom
                 _limbHealth[targetLimb] -= limbDmg;
                 float lh = _limbHealth[targetLimb];
                 Segment armorSeg = seg.limb == targetLimb ? seg : null;
@@ -1211,11 +1255,12 @@ namespace IronFauna.Brawl
             {
                 int presses = ghost.mashCount - _mashSeen;
                 _mashSeen = ghost.mashCount;
-                _struggle += presses * 0.11f;
+                _struggle += presses * 0.11f * (_grabbedBy.Traits != null ? _grabbedBy.Traits.StruggleMul : 1f);   // Kraken
             }
             else rate += 0.25f + _aiSkill * 0.45f;
             rate *= Mathf.Lerp(0.6f, 1.3f, ghost.Stamina01);
             if (_grabbedBy.ghost != null && _grabbedBy.ghost.Exhausted) rate *= 2f;
+            if (_grabbedBy.Traits != null) rate *= _grabbedBy.Traits.StruggleMul;
             _struggle += rate * dt;
             if (_struggle >= 1f) _grabbedBy.BreakFree(this);
         }
@@ -2116,6 +2161,7 @@ namespace IronFauna.Brawl
         public void NetShowHit(MechRagdoll attacker, Vector3 point, float damage, float power, bool ripped)
         {
             EmitHitSparks(point, Mathf.Clamp01(damage / 20f) + (ripped ? 0.8f : 0f));
+            if (attacker != null && attacker.Traits != null) attacker.Traits.AfterLanded(this, point, point - attacker.Position, true);
             Hit?.Invoke(this, attacker, point, damage, power, ripped);
         }
 

@@ -84,6 +84,8 @@ namespace IronFauna.Boxing
         [Tooltip("Guard pressed this close before a hit lands = parry")]
         public float parryWindow = 0.2f;
         public float dodgeCost = 20f;
+        /// <summary>Stamina a blocked blow costs, scaled (Aegis armor).</summary>
+        public float guardCostScale = 1f;
         public float dodgeSpeed = 9.5f;
         public float sprintDrain = 9f;
         public const float DodgeTime = 0.38f;
@@ -148,7 +150,7 @@ namespace IronFauna.Boxing
         /// <summary>A blocked blow lands on the guard: costs stamina; an empty bar breaks the guard.</summary>
         public void OnBlocked(float damage, float guardBreak, Vector3 dir)
         {
-            SpendStamina(damage * 1.7f * guardBreak);
+            SpendStamina(damage * 1.7f * guardBreak * guardCostScale);
             Vector3 local = transform.InverseTransformDirection(dir);
             _armPushVel += new Vector3(-local.x, 0.2f, -1f) * (1.4f + damage * 0.1f);
             _joltVel += new Vector3(local.x * 0.3f, 0f, -0.5f) * (0.5f + damage * 0.05f);
