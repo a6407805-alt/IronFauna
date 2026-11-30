@@ -15,6 +15,14 @@ namespace IronFauna.Brawl
         NeoMetroCity = 5,
         RedwoodForest = 6,
         WrestlingRing = 7,
+        // venues (owner 2026-11-29): BrawlTerrain.Venues.cs + BrawlStageLook.Venues.cs
+        MainStreet = 8,
+        ConstructionSite = 9,
+        SkyscraperRooftop = 10,
+        Aquarium = 11,
+        CarDealership = 12,
+        FightClub = 13,
+        RomanColosseum = 14,
     }
 
     /// <summary>
@@ -23,9 +31,9 @@ namespace IronFauna.Brawl
     /// Neo-Metro City, Redwood Timberland).
     /// All static terrain colliders work seamlessly with MechBoxer.followGround and the walk cycle's foot probes.
     /// </summary>
-    public static class BrawlTerrain
+    public static partial class BrawlTerrain
     {
-        public const int StageCount = 8;
+        public const int StageCount = 15;
 
         public static string StageName(BrawlStageId stage)
         {
@@ -38,12 +46,20 @@ namespace IronFauna.Brawl
                 case BrawlStageId.NeoMetroCity: return "NEO-METRO CITY";
                 case BrawlStageId.RedwoodForest: return "REDWOOD TIMBERLAND";
                 case BrawlStageId.WrestlingRing: return "THE SQUARED CIRCLE";
+                case BrawlStageId.MainStreet:
+                case BrawlStageId.ConstructionSite:
+                case BrawlStageId.SkyscraperRooftop:
+                case BrawlStageId.Aquarium:
+                case BrawlStageId.CarDealership:
+                case BrawlStageId.FightClub:
+                case BrawlStageId.RomanColosseum: return VenueName(stage);
                 default: return "BASALT MESA";
             }
         }
 
         public static void StageColors(BrawlStageId stage, out Color groundColor, out Color rockColor, out Color rimColor, out Color skyColor, out Color sunColor)
         {
+            if (IsVenue(stage)) { VenueColors(stage, out groundColor, out rockColor, out rimColor, out skyColor, out sunColor); return; }
             switch (stage)
             {
                 case BrawlStageId.FoundryCrucible:
@@ -155,7 +171,7 @@ namespace IronFauna.Brawl
             // ---------------- boulders and outcrops (static, half buried; omitted on paved Neo-Metro City streets)
             var placed = new List<Vector3>();
             if (stage == BrawlStageId.WrestlingRing) BuildRing(root, top);
-            int boulderCount = stage == BrawlStageId.NeoMetroCity || stage == BrawlStageId.WrestlingRing ? 0 : stage == BrawlStageId.OrbitalDish ? 8 : 16;
+            int boulderCount = stage == BrawlStageId.NeoMetroCity || stage == BrawlStageId.WrestlingRing || IsVenue(stage) ? 0 : stage == BrawlStageId.OrbitalDish ? 8 : 16;
             for (int k = 0; k < boulderCount; k++)
             {
                 // a deliberate ring of boulders between the cover ring and the arena wall (owner 2026-11-22: "random objects
@@ -173,8 +189,8 @@ namespace IronFauna.Brawl
                 p.y = Height(p.x, p.z, top, radius, ox, oz, stage) - scale.y * 0.28f;
                 Rock(root, "Boulder", p, scale, (float)rng.NextDouble() * 360f, rng.Next(), k % 3 == 0 ? rimCol : rockCol);
             }
-            // cliff rubble just inside the rim
-            for (int k = 0; k < 24; k++)
+            // cliff rubble just inside the rim (venues have streets, floors and roof edges instead)
+            for (int k = 0; k < (IsVenue(stage) ? 0 : 24); k++)
             {
                 float ang = k / 24f * Mathf.PI * 2f + (float)rng.NextDouble() * 0.2f;
                 float r = radius * Mathf.Lerp(0.9f, 0.98f, (float)rng.NextDouble());
@@ -192,6 +208,11 @@ namespace IronFauna.Brawl
             var rng = new System.Random(seed);
             StageColors(stage, out _, out Color rockCol, out Color rimCol, out _, out _);
 
+            if (IsVenue(stage))
+            {
+                PopulateVenue(arena, stage, rng);
+                return;
+            }
             if (stage == BrawlStageId.NeoMetroCity)
             {
                 PopulateCityDestructibles(arena, rng);
@@ -479,10 +500,11 @@ namespace IronFauna.Brawl
             var root = new GameObject("ArenaWall").transform;
             root.SetParent(parent, false);
 
-            Material plate = IronFaunaMaterials.Get(IronFaunaPalette.GunmetalFrame, false);
-            Material dark = IronFaunaMaterials.Get(IronFaunaPalette.DarkIron, false);
-            Material stripe = IronFaunaMaterials.Get(IronFaunaPalette.HazardYellow, false);
-            Material glow = IronFaunaMaterials.Get(IronFaunaPalette.CyanEnergy, true);
+            var style = WallStyleFor(stage);   // venues restyle it (glass parapet, chain-link, stone podium...)
+            Material plate = IronFaunaMaterials.Get(style.panel, false);
+            Material dark = IronFaunaMaterials.Get(style.trim, false);
+            Material stripe = IronFaunaMaterials.Get(style.stripe, false);
+            Material glow = IronFaunaMaterials.Get(style.bars, style.barsGlow);
 
             float R = WallRadius(radius);
             const int segs = 48;
@@ -520,21 +542,21 @@ namespace IronFauna.Brawl
                 }
                 Vector3 outward = new Vector3(Mathf.Cos(am), 0f, Mathf.Sin(am));
                 Quaternion rot = Quaternion.LookRotation(outward, Vector3.up);
-                float bottom = gMin - 2.5f, wallTop = gMax + WallHeight;
+                float bottom = gMin - 2.5f, wallTop = gMax + style.height;
                 Vector3 c = outward * R;
 
                 // armoured base panel
                 Box("WallPanel", new Vector3(c.x, (bottom + wallTop) * 0.5f, c.z), rot, new Vector3(segLen, wallTop - bottom, thick), plate, true);
                 // inner face detail: dark recessed band, hazard stripe and a rail along the top
-                Box("WallBand", new Vector3(c.x, gMax + 0.9f, c.z) - outward * (thick * 0.5f + 0.02f), rot, new Vector3(segLen * 0.94f, 0.6f, 0.06f), dark, false);
-                Box("WallStripe", new Vector3(c.x, wallTop - 0.45f, c.z) - outward * (thick * 0.5f + 0.03f), rot, new Vector3(segLen * 0.96f, 0.28f, 0.06f), stripe, false);
+                if (style.height > 2f) Box("WallBand", new Vector3(c.x, gMax + 0.9f, c.z) - outward * (thick * 0.5f + 0.02f), rot, new Vector3(segLen * 0.94f, 0.6f, 0.06f), dark, false);
+                Box("WallStripe", new Vector3(c.x, wallTop - Mathf.Min(0.45f, style.height * 0.3f), c.z) - outward * (thick * 0.5f + 0.03f), rot, new Vector3(segLen * 0.96f, Mathf.Min(0.28f, style.height * 0.2f), 0.06f), stripe, false);
                 Box("WallCap", new Vector3(c.x, wallTop + 0.09f, c.z), rot, new Vector3(segLen, 0.18f, thick + 0.25f), dark, false);
 
                 // energy fence above the panel: three glowing bars (visible) on one solid fence body
                 Box("Fence", new Vector3(c.x, wallTop + FenceHeight * 0.5f, c.z), rot, new Vector3(segLen, FenceHeight, 0.3f), null, true);
-                for (int b = 0; b < 3; b++)
+                for (int b = 0; b < style.barCount; b++)
                 {
-                    float barY = wallTop + 1.4f + b * 1.75f;
+                    float barY = wallTop + style.barStart + b * style.barGap;
                     Box("FenceBar", new Vector3(c.x, barY, c.z), rot, new Vector3(segLen, 0.12f, 0.12f), glow, false);
                 }
 
@@ -542,9 +564,19 @@ namespace IronFauna.Brawl
                 Vector3 pd = new Vector3(Mathf.Cos(a0), 0f, Mathf.Sin(a0));
                 Vector3 pc = pd * R;
                 Quaternion prot = Quaternion.LookRotation(pd, Vector3.up);
-                float postTop = wallTop + FenceHeight + 0.3f;
+                float postTop = wallTop + (style.chainLink ? FenceHeight : style.postHeight) + 0.3f;
                 Box("WallPost", new Vector3(pc.x, (bottom + postTop) * 0.5f, pc.z), prot, new Vector3(0.6f, postTop - bottom, thick + 0.4f), dark, true);
-                Box("PostBeacon", new Vector3(pc.x, postTop + 0.15f, pc.z), prot, new Vector3(0.4f, 0.3f, 0.4f), glow, false);
+                if (style.beacons) Box("PostBeacon", new Vector3(pc.x, postTop + 0.15f, pc.z), prot, new Vector3(0.4f, 0.3f, 0.4f), glow, false);
+                if (style.chainLink)
+                {
+                    // chain-link: thin vertical wires between the bars
+                    for (int w = 1; w < 6; w++)
+                    {
+                        float f = w / 6f - 0.5f;
+                        Vector3 along = Quaternion.LookRotation(outward) * Vector3.right * (segLen * f);
+                        Box("FenceWire", new Vector3(c.x, wallTop + FenceHeight * 0.5f, c.z) + along, rot, new Vector3(0.04f, FenceHeight, 0.04f), glow, false);
+                    }
+                }
             }
         }
 
@@ -559,6 +591,7 @@ namespace IronFauna.Brawl
                 freq *= 2.1f;
             }
             float h = 0f;
+            if (IsVenue(stage)) return VenueHeight(stage, x, z, r, fbm, top);
             switch (stage)
             {
                 case BrawlStageId.FoundryCrucible:

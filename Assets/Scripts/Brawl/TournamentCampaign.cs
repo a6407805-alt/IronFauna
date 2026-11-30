@@ -75,15 +75,15 @@ namespace IronFauna.Brawl
         /// <summary>Arena for each round (City and Forest stay off the tournament, like the title menu).</summary>
         public static readonly BrawlStageId[] RoundStages =
         {
-            BrawlStageId.BasaltMesa,
+            BrawlStageId.FightClub,
+            BrawlStageId.MainStreet,
+            BrawlStageId.ConstructionSite,
+            BrawlStageId.CarDealership,
+            BrawlStageId.RomanColosseum,       // mini-boss
+            BrawlStageId.Aquarium,
             BrawlStageId.ScrapyardColosseum,
             BrawlStageId.GlacierTrench,
-            BrawlStageId.FoundryCrucible,
-            BrawlStageId.ScrapyardColosseum,   // mini-boss
-            BrawlStageId.BasaltMesa,
-            BrawlStageId.GlacierTrench,
-            BrawlStageId.FoundryCrucible,
-            BrawlStageId.ScrapyardColosseum,
+            BrawlStageId.SkyscraperRooftop,
             BrawlStageId.WrestlingRing,        // Grand Master: the title fight in the ring
         };
 

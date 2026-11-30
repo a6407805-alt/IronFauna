@@ -810,8 +810,50 @@ namespace IronFauna.Brawl
             BrawlTerrain.ActiveGround = null;
         }
 
+        private bool _coachesPending;
+
+        /// <summary>
+        /// A coach booth per robot outside the wall (owner 2026-11-29): RC transmitter, VR headset or mocap rig by the
+        /// pilot's level and upgrades (bots: AI skill, bosses get the rig). Runs the frame after a round is built so every
+        /// path (brawl, campaign, tournament bout, online client) has its roster and pilots in place.
+        /// </summary>
+        private void SpawnCoaches()
+        {
+            if (_arena == null) return;
+            var coaches = new List<FightCoach>();
+            int n = 0;
+            foreach (var f in _fighters)
+            {
+                if (f.ragdoll == null || f.ghost == null || n >= 8) continue;
+                FightCoach.Gear gear;
+                if (f.pilot != null)
+                {
+                    int tiers = 0;
+                    if (f.pilot.upgrades != null) foreach (int u in f.pilot.upgrades) tiers += u;
+                    gear = FightCoach.GearFor(f.pilot.Level, tiers);
+                }
+                else
+                {
+                    var ai = f.ghostGo != null ? f.ghostGo.GetComponent<MechBoxerAI>() : null;
+                    gear = FightCoach.GearForBot(ai != null ? ai.skill : (f.player ? 0.5f : 0.6f), f.isBoss);
+                }
+                Vector3 sp = f.spawnPos;
+                float bearing = sp.sqrMagnitude > 0.5f ? Mathf.Atan2(sp.z, sp.x) : n * Mathf.PI * 2f / Mathf.Max(1, _fighters.Count);
+                Color suit = IronFaunaPalette.CoachSuits[n % IronFaunaPalette.CoachSuits.Length];
+                if (f.pilot != null && f.pilot.coachSuit >= 0) suit = IronFaunaPalette.CoachSuits[f.pilot.coachSuit % IronFaunaPalette.CoachSuits.Length];
+                Color accent = f.team == 2 ? IronFaunaPalette.CrimsonFront : f.player || f.team == 1 ? IronFaunaPalette.CyanEnergy : IronFaunaPalette.HazardYellow;
+                string label = string.IsNullOrEmpty(f.name) ? "COACH" : f.name.ToUpperInvariant();
+                coaches.Add(FightCoach.Spawn(_arena, config.stage, IslandRadius, ArenaTop, f.ragdoll, f.ghost, gear, suit, accent, label, bearing));
+                n++;
+            }
+            foreach (var c in coaches)
+                foreach (var f in _fighters)
+                    c.Watch(f.ragdoll);
+        }
+
         private void BuildArena(BrawlStageId stage, int? fixedSeed = null)
         {
+            _coachesPending = true;
             BrawlStageLook.Release();
             _arena = new GameObject("BrawlArena").transform;
             _arena.SetParent(transform, false);
@@ -1215,6 +1257,11 @@ namespace IronFauna.Brawl
 
         private void Update()
         {
+            if (_coachesPending && _arena != null && _fighters.Count > 0)
+            {
+                _coachesPending = false;
+                SpawnCoaches();
+            }
             if (_hudRoot != null)
             {
                 bool showHud = !_inLobby && !_inLobbyGarage

@@ -1,29 +1,46 @@
 using UnityEngine;
 using IronFauna.Clamshell;
 using IronFauna.Core;
+using IronFauna.Menu.Lobby;
+using IronFauna.Pilots;
 
 namespace IronFauna.Menu
 {
     /// <summary>
     /// Dedicated 3D Hub Environments for IronFauna's distinct station screens:
-    /// 1. Storage Locker Room (z = -1200): Heavy industrial steel armor lockers, lit part racks,
-    ///    and workbench for the INVENTORY screen.
-    /// 2. Outside Back Alley (z = -1600): Gritty dark alleyway outside the arena building with
-    ///    wet asphalt, brick walls, chain-link fence, rusted dumpsters, flickering alley streetlamp,
-    ///    open contraband trunk, and shady dealer "Rust-Eye" Giddy for the BLK MARKET screen.
+    /// 1. Storage Locker Room (z = -1200): Heavy industrial steel armor lockers & workbench for LOCKER.
+    /// 2. Outside Back Alley (z = -1600): Wet alleyway with flickering lamp, glowing contraband crate & dealer for BLK MKT.
+    /// 3. IronNet Trade Computer Desk (z = -2000): Pit comms office where your Coach sits at a triple-monitor
+    ///    internet computer workstation typing and browsing online parts trades for TRADE.
+    /// 4. Coach Customization Studio (z = -2400): Brightly lit spotlight turntable where your live 3D Coach stands
+    ///    and updates in real time as you customize suit, skin, headgear, eyewear, gear, and trim for COACH.
     /// </summary>
     public sealed class HubEnvironmentStages : MonoBehaviour
     {
         public static readonly Vector3 LockerOrigin = new Vector3(0f, 0f, -1200f);
         public static readonly Vector3 AlleyOrigin  = new Vector3(0f, 0f, -1600f);
+        public static readonly Vector3 TradeOrigin  = new Vector3(0f, 0f, -2000f);
+        public static readonly Vector3 CoachOrigin  = new Vector3(0f, 0f, -2400f);
 
-        public enum Mode { None, LockerRoom, BackAlley }
+        public enum Mode { None, LockerRoom, BackAlley, TradeDesk, CoachStudio }
 
         private GameObject _lockerRoot;
         private GameObject _alleyRoot;
+        private GameObject _tradeRoot;
+        private GameObject _coachRoot;
+
         private Light _alleyFlickerLight;
         private Transform _dealerHead;
         private Transform _crateGlow;
+
+        private RingsideCoach _tradeCoach;
+        private Transform _routerBeacon;
+        private Transform _screenPulse;
+
+        private RingsideCoach _studioCoach;
+        private Transform _studioTurntable;
+        private float _studioSpinAngle;
+
         private Camera _cam;
         private Mode _mode = Mode.None;
 
@@ -33,8 +50,25 @@ namespace IronFauna.Menu
             var h = go.AddComponent<HubEnvironmentStages>();
             h.BuildLockerRoom();
             h.BuildBackAlley();
+            h.BuildTradeDesk();
+            h.BuildCoachStudio();
             h.ExitView();
             return h;
+        }
+
+        public void SyncCoachAppearance(PilotProfile pilot)
+        {
+            if (pilot == null) return;
+            if (_tradeCoach != null)
+            {
+                _tradeCoach.RebuildLook(pilot.coachSuit, pilot.coachSkin, pilot.coachHat, pilot.coachEyewear, pilot.coachGear, pilot.coachAccent);
+                _tradeCoach.SetBaseMood(RingsideCoach.Mood.Computer);
+            }
+            if (_studioCoach != null)
+            {
+                _studioCoach.RebuildLook(pilot.coachSuit, pilot.coachSkin, pilot.coachHat, pilot.coachEyewear, pilot.coachGear, pilot.coachAccent);
+                _studioCoach.SetBaseMood(RingsideCoach.Mood.Showcase);
+            }
         }
 
         private void BuildLockerRoom()
@@ -193,6 +227,159 @@ namespace IronFauna.Menu
             neonGlow.intensity = 14f;
         }
 
+        private void BuildTradeDesk()
+        {
+            _tradeRoot = new GameObject("IronNetTradeDesk");
+            _tradeRoot.transform.SetParent(transform, false);
+            _tradeRoot.transform.position = TradeOrigin;
+            var root = _tradeRoot.transform;
+
+            // Pit comms office floor & dark server-room wall
+            var floor = Box(root, "OfficeFloor", new Vector3(0f, -0.25f, 0f), new Vector3(20f, 0.5f, 20f), IronFaunaPalette.StudioFloor);
+            floor.GetComponent<MeshRenderer>().sharedMaterial = IronFaunaMaterials.GetTerrain(IronFaunaPalette.StudioFloor);
+            var backWall = Box(root, "OfficeWall", new Vector3(0f, 3.5f, 3.2f), new Vector3(18f, 7f, 0.5f), IronFaunaPalette.PitWall);
+            backWall.GetComponent<MeshRenderer>().sharedMaterial = IronFaunaMaterials.GetTerrain(IronFaunaPalette.PitWall);
+
+            // Server rack + internet uplink cables on back wall
+            Box(root, "ServerRack", new Vector3(2.8f, 1.7f, 2.5f), new Vector3(1.1f, 3.4f, 0.9f), IronFaunaPalette.DarkIron);
+            for (int i = 0; i < 6; i++)
+            {
+                Color led = i % 2 == 0 ? IronFaunaPalette.CyanEnergy : IronFaunaPalette.PartyReady;
+                Box(root, "ServerLed_" + i, new Vector3(2.55f + (i % 3) * 0.22f, 0.8f + i * 0.40f, 2.02f), new Vector3(0.08f, 0.05f, 0.04f), led, true);
+            }
+
+            // Heavy steel pit-office computer desk positioned at (1.1, 0, 0.8) so it sits cleanly on the right side
+            var desk = new GameObject("ComputerDesk").transform;
+            desk.SetParent(root, false);
+            desk.localPosition = new Vector3(1.15f, 0f, 0.95f);
+            Box(desk, "DeskTop", new Vector3(0f, 0.82f, 0f), new Vector3(2.50f, 0.10f, 1.05f), IronFaunaPalette.GunmetalFrame);
+            Box(desk, "DeskLegL", new Vector3(-1.12f, 0.40f, 0f), new Vector3(0.14f, 0.80f, 0.92f), IronFaunaPalette.DarkIron);
+            Box(desk, "DeskLegR", new Vector3(1.12f, 0.40f, 0f), new Vector3(0.14f, 0.80f, 0.92f), IronFaunaPalette.DarkIron);
+            Box(desk, "DeskTowerPC", new Vector3(0.92f, 0.36f, 0.05f), new Vector3(0.34f, 0.68f, 0.64f), IronFaunaPalette.SteelBlack);
+            Box(desk, "TowerStrip", new Vector3(0.92f, 0.42f, -0.28f), new Vector3(0.05f, 0.44f, 0.03f), IronFaunaPalette.CyanEnergy, true);
+
+            // Triple curved IronNet trading monitors with live glowing market bars!
+            void AddMonitor(string name, Vector3 pos, float yawDeg, float w, Color accent)
+            {
+                var m = new GameObject(name).transform;
+                m.SetParent(desk, false);
+                m.localPosition = pos;
+                m.localRotation = Quaternion.Euler(0f, yawDeg, 0f);
+                Box(m, "Stand", new Vector3(0f, 0.12f, 0.05f), new Vector3(0.12f, 0.24f, 0.12f), IronFaunaPalette.SteelDark);
+                Box(m, "Frame", new Vector3(0f, 0.44f, 0f), new Vector3(w, 0.50f, 0.06f), IronFaunaPalette.SteelBlack);
+                Box(m, "ScreenBg", new Vector3(0f, 0.44f, -0.035f), new Vector3(w - 0.08f, 0.42f, 0.01f), IronFaunaPalette.UiPanel);
+                // Market ticker header + glowing data bars on screen
+                Box(m, "Header", new Vector3(0f, 0.59f, -0.044f), new Vector3(w - 0.14f, 0.06f, 0.01f), accent, true);
+                for (int r = 0; r < 3; r++)
+                {
+                    Box(m, "Row_" + r, new Vector3(-0.04f, 0.47f - r * 0.10f, -0.044f), new Vector3(w - 0.22f - r * 0.06f, 0.05f, 0.01f),
+                        r == 0 ? IronFaunaPalette.CoachTablet : (r == 1 ? IronFaunaPalette.ScrapGold : IronFaunaPalette.PartyReady), true);
+                }
+            }
+            AddMonitor("MainMonitor",  new Vector3(0.00f, 0.87f, 0.22f), 0f,   0.92f, IronFaunaPalette.CyanEnergy);
+            AddMonitor("LeftMonitor",  new Vector3(-0.82f, 0.87f, 0.04f), -26f, 0.72f, IronFaunaPalette.RarityLegendary);
+            AddMonitor("RightMonitor", new Vector3(0.82f, 0.87f, 0.04f),  26f, 0.72f, IronFaunaPalette.PartyReady);
+
+            // Animated internet data pulse bar on main monitor
+            _screenPulse = Box(desk, "NetPulse", new Vector3(0f, 1.38f, 0.17f), new Vector3(0.68f, 0.03f, 0.02f), IronFaunaPalette.CyanEnergy, true).transform;
+
+            // Illuminated keyboard, mouse, coffee mug & WiFi/Satellite Uplink Router
+            Box(desk, "Keyboard", new Vector3(-0.05f, 0.88f, -0.22f), new Vector3(0.56f, 0.03f, 0.20f), IronFaunaPalette.DarkIron);
+            Box(desk, "KeyGlow", new Vector3(-0.05f, 0.898f, -0.22f), new Vector3(0.50f, 0.01f, 0.15f), IronFaunaPalette.CyanEnergy, true);
+            Box(desk, "Mouse", new Vector3(0.36f, 0.88f, -0.22f), new Vector3(0.09f, 0.035f, 0.14f), IronFaunaPalette.SteelBare);
+            Box(desk, "RouterBody", new Vector3(-1.02f, 0.91f, -0.24f), new Vector3(0.28f, 0.08f, 0.20f), IronFaunaPalette.SteelBlack);
+            Box(desk, "RouterAnt1", new Vector3(-1.10f, 1.12f, -0.24f), new Vector3(0.025f, 0.36f, 0.025f), IronFaunaPalette.SteelBare);
+            Box(desk, "RouterAnt2", new Vector3(-0.94f, 1.12f, -0.24f), new Vector3(0.025f, 0.36f, 0.025f), IronFaunaPalette.SteelBare);
+            _routerBeacon = Box(desk, "RouterBeacon", new Vector3(-1.02f, 1.32f, -0.24f), new Vector3(0.09f, 0.09f, 0.09f), IronFaunaPalette.CyanEnergy, true).transform;
+            Box(desk, "CoffeeMug", new Vector3(0.60f, 0.94f, -0.28f), new Vector3(0.11f, 0.14f, 0.11f), IronFaunaPalette.HazardYellow);
+
+            // Rolling office chair behind the desk (Coach sits facing the monitors!)
+            var chair = new GameObject("OfficeChair").transform;
+            chair.SetParent(root, false);
+            chair.localPosition = new Vector3(1.12f, 0f, 0.10f);
+            Box(chair, "ChairBase", new Vector3(0f, 0.08f, 0f), new Vector3(0.62f, 0.08f, 0.62f), IronFaunaPalette.SteelBlack);
+            Box(chair, "ChairPost", new Vector3(0f, 0.28f, 0f), new Vector3(0.09f, 0.36f, 0.09f), IronFaunaPalette.SteelBare);
+            Box(chair, "ChairSeat", new Vector3(0f, 0.48f, 0f), new Vector3(0.54f, 0.08f, 0.50f), IronFaunaPalette.DarkIron);
+            Box(chair, "ChairBack", new Vector3(0f, 0.88f, -0.23f), new Vector3(0.50f, 0.72f, 0.08f), IronFaunaPalette.DarkIron);
+            Box(chair, "ChairTrim", new Vector3(0f, 0.88f, -0.275f), new Vector3(0.42f, 0.06f, 0.02f), IronFaunaPalette.CyanEnergy, true);
+
+            // YOUR customized Coach sitting in the chair typing on the computer!
+            var p = PilotStore.GaragePilot;
+            _tradeCoach = RingsideCoach.Create(root, new Vector3(1.12f, 0f, 0.14f), 0f,
+                p != null ? p.coachSuit : 0, p != null ? p.coachSkin : 0, IronFaunaPalette.CornerBlue,
+                p != null ? p.coachHat : 0, p != null ? p.coachEyewear : 0, p != null ? p.coachGear : 0, p != null ? p.coachAccent : 0,
+                withPlate: false);
+            _tradeCoach.SetBaseMood(RingsideCoach.Mood.Computer);
+
+            // Lighting: glowing cyan screen bounce + warm overhead desk lamp
+            var screenGlow = new GameObject("MonitorGlow").AddComponent<Light>();
+            screenGlow.transform.SetParent(root, false);
+            screenGlow.transform.localPosition = new Vector3(1.15f, 1.45f, 0.65f);
+            screenGlow.type = LightType.Point;
+            screenGlow.color = IronFaunaPalette.CyanEnergy;
+            screenGlow.range = 8f;
+            screenGlow.intensity = 10f;
+
+            var deskSpot = new GameObject("OfficeSpot").AddComponent<Light>();
+            deskSpot.transform.SetParent(root, false);
+            deskSpot.transform.localPosition = new Vector3(0.2f, 4.8f, -2.4f);
+            deskSpot.transform.localRotation = Quaternion.LookRotation((new Vector3(1.1f, 1.2f, 0.6f) - deskSpot.transform.localPosition).normalized, Vector3.up);
+            deskSpot.type = LightType.Spot;
+            deskSpot.color = IronFaunaPalette.StudioKey;
+            deskSpot.spotAngle = 62f;
+            deskSpot.range = 18f;
+            deskSpot.intensity = 42f;
+        }
+
+        private void BuildCoachStudio()
+        {
+            _coachRoot = new GameObject("CoachCustomizationStudio");
+            _coachRoot.transform.SetParent(transform, false);
+            _coachRoot.transform.position = CoachOrigin;
+            var root = _coachRoot.transform;
+
+            var floor = Box(root, "StudioFloor", new Vector3(0f, -0.25f, 0f), new Vector3(20f, 0.5f, 20f), IronFaunaPalette.StudioFloor);
+            floor.GetComponent<MeshRenderer>().sharedMaterial = IronFaunaMaterials.GetTerrain(IronFaunaPalette.StudioFloor);
+            var backWall = Box(root, "StudioWall", new Vector3(0f, 3.8f, 3.2f), new Vector3(18f, 7.6f, 0.5f), IronFaunaPalette.PitWall);
+            backWall.GetComponent<MeshRenderer>().sharedMaterial = IronFaunaMaterials.GetTerrain(IronFaunaPalette.PitWall);
+            Box(root, "StudioStripe", new Vector3(0f, 1.2f, 2.92f), new Vector3(18f, 0.16f, 0.04f), IronFaunaPalette.HazardYellow);
+
+            // Illuminated circular podium turntable on the right side for your live 3D Coach!
+            _studioTurntable = new GameObject("CoachTurntable").transform;
+            _studioTurntable.SetParent(root, false);
+            _studioTurntable.localPosition = new Vector3(0.95f, 0f, 0.5f);
+            ClamshellParts.Spawn(_studioTurntable, "PodiumBase", ClamshellMeshFactory.Prism(1.15f, 0.16f, 24),
+                new Vector3(0f, 0.08f, 0f), Quaternion.identity, IronFaunaPalette.GunmetalFrame, false, true);
+            ClamshellParts.Spawn(_studioTurntable, "PodiumRing", ClamshellMeshFactory.Prism(1.22f, 0.05f, 24),
+                new Vector3(0f, 0.03f, 0f), Quaternion.identity, IronFaunaPalette.HazardYellow, true, true);
+
+            var p = PilotStore.GaragePilot;
+            _studioCoach = RingsideCoach.Create(_studioTurntable, new Vector3(0f, 0.16f, 0f), 180f,
+                p != null ? p.coachSuit : 0, p != null ? p.coachSkin : 0, IronFaunaPalette.CornerBlue,
+                p != null ? p.coachHat : 0, p != null ? p.coachEyewear : 0, p != null ? p.coachGear : 0, p != null ? p.coachAccent : 0,
+                withPlate: false);
+            _studioCoach.SetBaseMood(RingsideCoach.Mood.Showcase);
+
+            // Crisp hero portrait lighting for Coach customization
+            var key = new GameObject("CoachKey").AddComponent<Light>();
+            key.transform.SetParent(root, false);
+            key.transform.localPosition = new Vector3(2.1f, 3.4f, -2.5f);
+            key.transform.localRotation = Quaternion.LookRotation((new Vector3(0.95f, 1.1f, 0.5f) - key.transform.localPosition).normalized, Vector3.up);
+            key.type = LightType.Spot;
+            key.color = IronFaunaPalette.StudioKey;
+            key.spotAngle = 48f;
+            key.range = 16f;
+            key.intensity = 44f;
+
+            var rim = new GameObject("CoachRim").AddComponent<Light>();
+            rim.transform.SetParent(root, false);
+            rim.transform.localPosition = new Vector3(-0.6f, 2.6f, 2.2f);
+            rim.type = LightType.Point;
+            rim.color = IronFaunaPalette.CyanEnergy;
+            rim.range = 10f;
+            rim.intensity = 10f;
+        }
+
         public void EnterView(Mode mode, Camera cam)
         {
             _mode = mode;
@@ -200,8 +387,15 @@ namespace IronFauna.Menu
             gameObject.SetActive(mode != Mode.None);
             if (_lockerRoot != null) _lockerRoot.SetActive(mode == Mode.LockerRoom);
             if (_alleyRoot != null) _alleyRoot.SetActive(mode == Mode.BackAlley);
+            if (_tradeRoot != null) _tradeRoot.SetActive(mode == Mode.TradeDesk);
+            if (_coachRoot != null) _coachRoot.SetActive(mode == Mode.CoachStudio);
 
-            if (mode == Mode.LockerRoom)
+            if (mode == Mode.TradeDesk || mode == Mode.CoachStudio)
+            {
+                SyncCoachAppearance(PilotStore.GaragePilot);
+            }
+
+            if (mode == Mode.LockerRoom || mode == Mode.CoachStudio)
             {
                 RenderSettings.fog = true;
                 RenderSettings.fogColor = IronFaunaPalette.StudioBackdrop;
@@ -209,7 +403,17 @@ namespace IronFauna.Menu
                 RenderSettings.fogEndDistance = 28f;
                 RenderSettings.ambientSkyColor = IronFaunaPalette.StudioFill;
                 RenderSettings.ambientEquatorColor = IronFaunaPalette.StudioAmbientLow;
-                if (_cam != null) { _cam.backgroundColor = IronFaunaPalette.StudioBackdrop; _cam.fieldOfView = 34f; }
+                if (_cam != null) { _cam.backgroundColor = IronFaunaPalette.StudioBackdrop; _cam.fieldOfView = mode == Mode.CoachStudio ? 32f : 34f; }
+            }
+            else if (mode == Mode.TradeDesk)
+            {
+                RenderSettings.fog = true;
+                RenderSettings.fogColor = IronFaunaPalette.StudioBackdrop;
+                RenderSettings.fogStartDistance = 8f;
+                RenderSettings.fogEndDistance = 24f;
+                RenderSettings.ambientSkyColor = IronFaunaPalette.Lerp(IronFaunaPalette.StudioBackdrop, IronFaunaPalette.CyanEnergy, 0.22f);
+                RenderSettings.ambientEquatorColor = IronFaunaPalette.StudioAmbientLow;
+                if (_cam != null) { _cam.backgroundColor = IronFaunaPalette.StudioBackdrop; _cam.fieldOfView = 35f; }
             }
             else if (mode == Mode.BackAlley)
             {
@@ -229,6 +433,8 @@ namespace IronFauna.Menu
             _mode = Mode.None;
             if (_lockerRoot != null) _lockerRoot.SetActive(false);
             if (_alleyRoot != null) _alleyRoot.SetActive(false);
+            if (_tradeRoot != null) _tradeRoot.SetActive(false);
+            if (_coachRoot != null) _coachRoot.SetActive(false);
             gameObject.SetActive(false);
         }
 
@@ -246,6 +452,27 @@ namespace IronFauna.Menu
                 if (_dealerHead != null) _dealerHead.localRotation = Quaternion.Euler(4f, Mathf.Sin(t * 0.7f) * 14f, 0f);
                 if (_crateGlow != null) _crateGlow.localScale = new Vector3(1.45f, 0.12f + Mathf.Sin(t * 3.5f) * 0.03f, 0.78f);
             }
+            else if (_mode == Mode.TradeDesk)
+            {
+                if (_routerBeacon != null)
+                {
+                    float pulse = 0.75f + 0.35f * Mathf.Sin(t * 6.5f);
+                    _routerBeacon.localScale = new Vector3(0.09f, 0.09f, 0.09f) * pulse;
+                }
+                if (_screenPulse != null)
+                {
+                    float w = 0.25f + 0.48f * Mathf.Abs(Mathf.Sin(t * 1.9f));
+                    _screenPulse.localScale = new Vector3(w, 0.03f, 0.02f);
+                }
+            }
+            else if (_mode == Mode.CoachStudio)
+            {
+                if (_studioTurntable != null)
+                {
+                    _studioSpinAngle += Time.unscaledDeltaTime * 22f;
+                    _studioTurntable.localRotation = Quaternion.Euler(0f, Mathf.Sin(_studioSpinAngle * Mathf.Deg2Rad) * 42f, 0f);
+                }
+            }
             ApplyCamera(t);
         }
 
@@ -254,7 +481,6 @@ namespace IronFauna.Menu
             if (_cam == null) return;
             if (_mode == Mode.LockerRoom)
             {
-                // Frame open lit armor lockers cleanly on the right side while Inventory panel sits on the left
                 Vector3 focus = LockerOrigin + new Vector3(-0.3f, 1.9f, 2.0f);
                 Vector3 pos = LockerOrigin + new Vector3(-0.2f + Mathf.Sin(t * 0.2f) * 0.25f, 2.25f, -5.8f);
                 _cam.transform.position = pos;
@@ -262,9 +488,24 @@ namespace IronFauna.Menu
             }
             else if (_mode == Mode.BackAlley)
             {
-                // Frame shady dealer + glowing open contraband crate in the wet back alley on the right side
                 Vector3 focus = AlleyOrigin + new Vector3(0.4f, 1.65f, 1.1f);
                 Vector3 pos = AlleyOrigin + new Vector3(0.8f + Mathf.Sin(t * 0.25f) * 0.2f, 2.15f, -5.8f);
+                _cam.transform.position = pos;
+                _cam.transform.rotation = Quaternion.LookRotation(focus - pos, Vector3.up);
+            }
+            else if (_mode == Mode.TradeDesk)
+            {
+                // 3/4 side-rear angle showing BOTH your seated Coach typing AND the triple glowing internet monitors on the right half!
+                Vector3 focus = TradeOrigin + new Vector3(0.25f, 1.15f, 0.72f);
+                Vector3 pos = TradeOrigin + new Vector3(-1.35f + Mathf.Sin(t * 0.25f) * 0.14f, 1.85f, -2.35f);
+                _cam.transform.position = pos;
+                _cam.transform.rotation = Quaternion.LookRotation(focus - pos, Vector3.up);
+            }
+            else if (_mode == Mode.CoachStudio)
+            {
+                // Zoomed-out hero portrait framing so Coach has full headroom below top bar + full boots & turntable!
+                Vector3 focus = CoachOrigin + new Vector3(0.24f, 1.06f, 0.50f);
+                Vector3 pos = CoachOrigin + new Vector3(0.18f, 1.32f, -4.25f);
                 _cam.transform.position = pos;
                 _cam.transform.rotation = Quaternion.LookRotation(focus - pos, Vector3.up);
             }

@@ -55,17 +55,25 @@ namespace IronFauna.Menu
 
         // Trade (Multiplayer P2P) refs
         private Text _tradeHeaderLabel;
-        private Transform _tradeListingsContent;
-        private Transform _tradeMyInvContent;
+        private Transform _tradeContent;
+        private bool _tradeShowMyParts;
+        private Image _tradeTabBuyBtn;
+        private Image _tradeTabSellBtn;
         private bool _tradeHooked;
 
         // Coach refs
-        private Transform _coachLeftContent;
-        private Transform _coachRightContent;
+        private Transform _coachContent;
+        private bool _coachShowUpgrades;
+        private Image _coachTabLookBtn;
+        private Image _coachTabUpgradesBtn;
 
         // Black Market (Outside Back Alley) refs
         private Text _bmHeaderLabel;
         private Transform _bmContent;
+        private bool _bmShowChips;
+        private Image _bmTabPartsBtn;
+        private Image _bmTabChipsBtn;
+        private GameObject _bmCrateBoxGo;
         private Button _bmCrateBtn;
         private Text _bmCrateResult;
 
@@ -154,13 +162,17 @@ namespace IronFauna.Menu
                 if (_pit != null) _pit.ExitView();
                 _forgeStage.EnterView(cam);
             }
-            else if (screen == HubScreen.Locker || screen == HubScreen.BlackMarket)
+            else if (screen == HubScreen.Locker || screen == HubScreen.BlackMarket || screen == HubScreen.Trade || screen == HubScreen.Coach)
             {
                 if (_hubEnvStages == null) _hubEnvStages = HubEnvironmentStages.Build();
                 if (_forgeStage != null) _forgeStage.ExitView();
                 if (_stage != null) { _stage.enabled = false; _stage.allowUserOrbit = false; }
                 if (_pit != null) _pit.ExitView();
-                _hubEnvStages.EnterView(screen == HubScreen.Locker ? HubEnvironmentStages.Mode.LockerRoom : HubEnvironmentStages.Mode.BackAlley, cam);
+                HubEnvironmentStages.Mode envMode = screen == HubScreen.Locker ? HubEnvironmentStages.Mode.LockerRoom
+                                                  : screen == HubScreen.BlackMarket ? HubEnvironmentStages.Mode.BackAlley
+                                                  : screen == HubScreen.Trade ? HubEnvironmentStages.Mode.TradeDesk
+                                                  : HubEnvironmentStages.Mode.CoachStudio;
+                _hubEnvStages.EnterView(envMode, cam);
             }
             else
             {
@@ -169,7 +181,7 @@ namespace IronFauna.Menu
                 if (_stage != null)
                 {
                     _stage.enabled = true;
-                    _stage.allowUserOrbit = screen == HubScreen.Shop;
+                    _stage.allowUserOrbit = true;
                 }
                 if (_pit != null)
                 {
@@ -177,11 +189,8 @@ namespace IronFauna.Menu
                     _pit.SetGarageSpotlightMode(true);
                     if (_stage != null) _stage.DockInPitRing(true, LobbyPitArena.DeckTop, ShowcaseOffset);
                 }
-                if (screen == HubScreen.Shop)
-                {
-                    FrameCameraForTab();
-                    _stage?.SnapCamera();
-                }
+                FrameCameraForTab();
+                _stage?.SnapCamera();
             }
 
             RefreshAll();
@@ -638,44 +647,53 @@ namespace IronFauna.Menu
             }
         }
 
-        // ------------------------------------------------------------------ 3. DEDICATED MULTIPLAYER PLAYER-TO-PLAYER TRADE SCREEN
+        // ------------------------------------------------------------------ 3. IRONNET TRADE SCREEN (3D COACH AT COMPUTER ON RIGHT HALF!)
         private void BuildTradeScreen(Transform garageRoot)
         {
             var screen = MenuUI.NewRect(garageRoot, "Screen_Trade");
             MenuUI.Fill(screen);
             _hubScreenRoots[HubScreen.Trade] = screen.gameObject;
 
-            var backdrop = MenuUI.Panel(screen, "TradeBackdrop", IronFaunaPalette.WithAlpha(IronFaunaPalette.StudioBackdrop, 0.90f));
-            MenuUI.Place(backdrop.rectTransform, Vector2.zero, Vector2.one, Vector2.zero, new Vector2(0f, -84f));
+            // Left panel holds IronNet P2P Trade; right half stays OPEN showing your 3D Coach using the internet computer desk!
+            var panel = MenuUI.Panel(screen, "TradePanel", IronFaunaPalette.WithAlpha(IronFaunaPalette.UiPanel, 0.86f));
+            MenuUI.Place(panel.rectTransform, Vector2.zero, new Vector2(0f, 1f), new Vector2(28f, 32f), new Vector2(1080f, -104f));
 
-            _tradeHeaderLabel = MenuUI.Label(screen, "", 24, IronFaunaPalette.CyanEnergy, TextAnchor.MiddleLeft, FontStyle.Bold);
-            MenuUI.Place(_tradeHeaderLabel.rectTransform, new Vector2(0f, 1f), Vector2.one, new Vector2(36f, -148f), new Vector2(-36f, -98f));
-            MenuUI.Fit(_tradeHeaderLabel, 15);
+            var title = MenuUI.Label(panel.transform, "IRONNET TRADE TERMINAL  //  PLAYER-TO-PLAYER", 26, IronFaunaPalette.CyanEnergy, TextAnchor.MiddleLeft, FontStyle.Bold);
+            MenuUI.Place(title.rectTransform, new Vector2(0f, 1f), Vector2.one, new Vector2(22f, -54f), new Vector2(-22f, -10f));
+            MenuUI.Fit(title, 15);
 
-            // Left column: Live Multiplayer Squad & Player Listings
-            var left = MenuUI.Panel(screen, "TradeLeft", IronFaunaPalette.WithAlpha(IronFaunaPalette.UiPanel, 0.92f));
-            MenuUI.Place(left.rectTransform, Vector2.zero, new Vector2(0.49f, 1f), new Vector2(32f, 32f), new Vector2(-10f, -156f));
-            var lTitle = MenuUI.Label(left.transform, "LIVE PLAYER TRADE BOARD (MULTIPLAYER SQUAD + LOCAL PILOTS)", 21, IronFaunaPalette.RarityLegendary, TextAnchor.MiddleLeft, FontStyle.Bold);
-            MenuUI.Place(lTitle.rectTransform, new Vector2(0f, 1f), Vector2.one, new Vector2(20f, -52f), new Vector2(-20f, -8f));
-            MenuUI.Fit(lTitle, 14);
-            _tradeListingsContent = MakeScrollContent(left.transform, "TradeListings", 58f, 14f);
+            _tradeHeaderLabel = MenuUI.Label(panel.transform, "", 19, IronFaunaPalette.HazardYellow, TextAnchor.MiddleLeft, FontStyle.Bold);
+            MenuUI.Place(_tradeHeaderLabel.rectTransform, new Vector2(0f, 1f), Vector2.one, new Vector2(22f, -90f), new Vector2(-22f, -54f));
+            MenuUI.Fit(_tradeHeaderLabel, 13);
 
-            // Right column: My Spare Rolled Parts to List to Squad / Pilots
-            var right = MenuUI.Panel(screen, "TradeRight", IronFaunaPalette.WithAlpha(IronFaunaPalette.UiPanel, 0.92f));
-            MenuUI.Place(right.rectTransform, new Vector2(0.51f, 0f), Vector2.one, new Vector2(10f, 32f), new Vector2(-32f, -156f));
-            var rTitle = MenuUI.Label(right.transform, "MY PARTS TO OFFER IN TRADE (PICK PRICE TO POST)", 21, IronFaunaPalette.CyanEnergy, TextAnchor.MiddleLeft, FontStyle.Bold);
-            MenuUI.Place(rTitle.rectTransform, new Vector2(0f, 1f), Vector2.one, new Vector2(20f, -52f), new Vector2(-20f, -8f));
-            MenuUI.Fit(rTitle, 14);
-            _tradeMyInvContent = MakeScrollContent(right.transform, "TradeMyInv", 58f, 14f);
+            // Two clear sub-tabs: BUY FROM PLAYERS | POST MY PARTS
+            var tabRow = MenuUI.NewRect(panel.transform, "TradeSubTabs");
+            MenuUI.Place(tabRow, new Vector2(0f, 1f), Vector2.one, new Vector2(18f, -152f), new Vector2(-18f, -96f));
+            var th = MenuUI.HStack(tabRow.gameObject, 10f, 0); th.childForceExpandWidth = true;
+
+            var buyTab = MenuUI.CreateButton(tabRow, "BROWSE PLAYER LISTINGS", 20, IronFaunaPalette.UiSelect, IronFaunaPalette.CyanEnergy, IronFaunaPalette.UiText, () => { _tradeShowMyParts = false; RefreshAll(); });
+            MenuUI.Size(buyTab, 54f, 180f, 1f);
+            _tradeTabBuyBtn = buyTab.targetGraphic as Image;
+
+            var sellTab = MenuUI.CreateButton(tabRow, "POST MY PARTS FOR TRADE", 20, IronFaunaPalette.UiButton, IronFaunaPalette.OrangeJointCore, IronFaunaPalette.UiText, () => { _tradeShowMyParts = true; RefreshAll(); });
+            MenuUI.Size(sellTab, 54f, 180f, 1f);
+            _tradeTabSellBtn = sellTab.targetGraphic as Image;
+
+            _tradeContent = MakeScrollContent(panel.transform, "TradeList", 162f, 16f);
+
+            var backShop = MenuUI.CreateButton(screen, "RETURN TO SHOP", 22, IronFaunaPalette.UiButton, IronFaunaPalette.UiSelect, IronFaunaPalette.UiText, () => SelectHubScreen(HubScreen.Shop));
+            MenuUI.Place((RectTransform)backShop.transform, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-340f, 32f), new Vector2(-28f, 102f));
 
             screen.gameObject.SetActive(false);
         }
 
         private void RefreshTradeScreen(PilotProfile pilot)
         {
-            if (_tradeListingsContent == null || _tradeMyInvContent == null) return;
-            for (int i = _tradeListingsContent.childCount - 1; i >= 0; i--) Destroy(_tradeListingsContent.GetChild(i).gameObject);
-            for (int i = _tradeMyInvContent.childCount - 1; i >= 0; i--) Destroy(_tradeMyInvContent.GetChild(i).gameObject);
+            if (_tradeContent == null) return;
+            for (int i = _tradeContent.childCount - 1; i >= 0; i--) Destroy(_tradeContent.GetChild(i).gameObject);
+
+            if (_tradeTabBuyBtn != null) _tradeTabBuyBtn.color = !_tradeShowMyParts ? IronFaunaPalette.UiSelect : IronFaunaPalette.UiButton;
+            if (_tradeTabSellBtn != null) _tradeTabSellBtn.color = _tradeShowMyParts ? IronFaunaPalette.OrangeJointCore : IronFaunaPalette.UiButton;
 
             var party = PartySession.Existing;
             bool online = party != null && party.Online && party.Connected;
@@ -686,33 +704,35 @@ namespace IronFauna.Menu
             if (_tradeHeaderLabel != null)
             {
                 string mode = online
-                    ? $"ONLINE MULTIPLAYER SQUAD TRADE (ROOM {party.JoinCode})  //  PLAYERS: {squadCount}/4"
-                    : "OFFLINE LOCAL TRADE  //  HOST OR JOIN A SQUAD (TOP-RIGHT) TO TRADE LIVE ONLINE";
-                _tradeHeaderLabel.text = $"{mode}   //   {scrap:N0} SCRAP   //   MY PARTS: {invCount}";
+                    ? $"ONLINE SQUAD ROOM {party.JoinCode} ({squadCount}/4)"
+                    : "OFFLINE LOCAL TRADE (OPEN SQUAD TOP-RIGHT TO GO ONLINE)";
+                _tradeHeaderLabel.text = $"{mode}   //   {scrap:N0} CR   //   MY PARTS: {invCount}";
             }
 
             if (party != null && party.Members.Count > 0)
             {
                 var names = new List<string>();
                 foreach (var m in party.Members) names.Add($"{m.name} (LV {m.level}{(m.isHost ? " HOST" : "")})");
-                var squadRow = MenuUI.Label(_tradeListingsContent, "SQUAD ROOM: " + string.Join("  ·  ", names), 18, online ? IronFaunaPalette.UiStatusGood : IronFaunaPalette.UiAccent, TextAnchor.MiddleLeft, FontStyle.Bold);
-                MenuUI.Size(squadRow, 36f);
+                var squadRow = MenuUI.Label(_tradeContent, "CONNECTED: " + string.Join("  ·  ", names), 18, online ? IronFaunaPalette.UiStatusGood : IronFaunaPalette.UiAccent, TextAnchor.MiddleLeft, FontStyle.Bold);
+                MenuUI.Size(squadRow, 34f);
                 MenuUI.Fit(squadRow, 13);
             }
 
-            IReadOnlyList<BazaarListing> activeListings = online ? (IReadOnlyList<BazaarListing>)party.SquadTrades : TradeSessionManager.Listings;
+            if (!_tradeShowMyParts)
+            {
+                IReadOnlyList<BazaarListing> activeListings = online ? (IReadOnlyList<BazaarListing>)party.SquadTrades : TradeSessionManager.Listings;
 
-            if (activeListings.Count == 0)
-            {
-                var emptyL = MenuUI.Label(_tradeListingsContent,
-                    online
-                        ? "NO SQUAD TRADES POSTED YET.\n\nPick any spare part on the right to post it live to everyone in your Squad room! Friends can buy it immediately with Scrap and the Scrap goes straight to you."
-                        : "NO PLAYER LISTINGS YET.\n\nTo trade with friends over multiplayer, click SQUAD (1/4) in the top-right to HOST or JOIN a room — or post a spare part on the right to trade between local pilots.",
-                    20, IronFaunaPalette.UiTextDim, TextAnchor.UpperLeft);
-                MenuUI.Size(emptyL, 180f);
-            }
-            else
-            {
+                if (activeListings.Count == 0)
+                {
+                    var emptyL = MenuUI.Label(_tradeContent,
+                        online
+                            ? "NO SQUAD LISTINGS ONLINE YET.\n\nSwitch to POST MY PARTS FOR TRADE above to put a spare part on IronNet for your friends, or wait for a squadmate to list a part!"
+                            : "NO PLAYER LISTINGS YET.\n\nClick SQUAD (1/4) in the top-right to HOST or JOIN a multiplayer room so your Coach can trade live over IronNet with friends — or switch to POST MY PARTS FOR TRADE to trade with local pilots.",
+                        20, IronFaunaPalette.UiTextDim, TextAnchor.UpperLeft);
+                    MenuUI.Size(emptyL, 190f);
+                    return;
+                }
+
                 foreach (var listing in activeListings)
                 {
                     if (listing == null || listing.part == null) continue;
@@ -722,13 +742,13 @@ namespace IronFauna.Menu
                         ? listing.sellerMemberId == party.LocalId
                         : (pilot != null && string.Equals(listing.sellerName, pilot.name, StringComparison.OrdinalIgnoreCase));
 
-                    var row = MenuUI.Panel(_tradeListingsContent, "Trade_" + listing.listingId, IronFaunaPalette.WithAlpha(IronFaunaPalette.DarkIron, 0.94f));
+                    var row = MenuUI.Panel(_tradeContent, "Trade_" + listing.listingId, IronFaunaPalette.WithAlpha(IronFaunaPalette.DarkIron, 0.94f));
                     MenuUI.Size(row, 98f);
 
                     var stripe = MenuUI.Panel(row.transform, "RStripe", rCol);
                     MenuUI.Place(stripe.rectTransform, Vector2.zero, new Vector2(0f, 1f), Vector2.zero, new Vector2(8f, 0f));
 
-                    var title = MenuUI.Label(row.transform, $"{listing.part.DisplayTitle}  //  FROM: {listing.sellerName}", 20, rCol, TextAnchor.MiddleLeft, FontStyle.Bold);
+                    var title = MenuUI.Label(row.transform, $"{listing.part.DisplayTitle}  //  SELLER: {listing.sellerName}", 20, rCol, TextAnchor.MiddleLeft, FontStyle.Bold);
                     MenuUI.Place(title.rectTransform, new Vector2(0f, 0.52f), new Vector2(0.73f, 1f), new Vector2(18f, 0f), new Vector2(-4f, 0f));
                     MenuUI.Fit(title, 14);
 
@@ -752,202 +772,253 @@ namespace IronFauna.Menu
                     MenuUI.Place((RectTransform)actBtn.transform, new Vector2(0.75f, 0.14f), new Vector2(0.98f, 0.86f), Vector2.zero, Vector2.zero);
                 }
             }
-
-            if (pilot == null || pilot.partInventory == null || pilot.partInventory.Count == 0)
+            else
             {
-                var emptyR = MenuUI.Label(_tradeMyInvContent,
-                    "NO SPARE PARTS IN LOCKER TO TRADE.\n\nWin matches to salvage dropped parts or buy parts in SHOP, then list spares here for your squadmates!",
-                    20, IronFaunaPalette.UiTextDim, TextAnchor.UpperLeft);
-                MenuUI.Size(emptyR, 150f);
-                return;
-            }
-
-            foreach (var part in new List<PartInstance>(pilot.partInventory))
-            {
-                if (part == null) continue;
-                var cap = part;
-                Color rCol = ClamshellCatalog.RarityColor(part.rarity);
-                bool eq = pilot.IsPartEquipped(part.uid);
-
-                var row = MenuUI.Panel(_tradeMyInvContent, "Inv_" + part.uid, IronFaunaPalette.WithAlpha(IronFaunaPalette.UiButton, 0.90f));
-                MenuUI.Size(row, 98f);
-
-                var stripe = MenuUI.Panel(row.transform, "RStripe", rCol);
-                MenuUI.Place(stripe.rectTransform, Vector2.zero, new Vector2(0f, 1f), Vector2.zero, new Vector2(8f, 0f));
-
-                var title = MenuUI.Label(row.transform, (eq ? "[EQUIPPED] " : "") + part.DisplayTitle, 19, rCol, TextAnchor.MiddleLeft, FontStyle.Bold);
-                MenuUI.Place(title.rectTransform, new Vector2(0f, 0.52f), new Vector2(0.54f, 1f), new Vector2(18f, 0f), new Vector2(-4f, 0f));
-                MenuUI.Fit(title, 13);
-
-                var sub = MenuUI.Label(row.transform, $"{part.CompactStats}  //  Q:{part.qualityPercent}%", 17, IronFaunaPalette.UiText, TextAnchor.MiddleLeft, FontStyle.Bold);
-                MenuUI.Place(sub.rectTransform, new Vector2(0f, 0.06f), new Vector2(0.54f, 0.52f), new Vector2(18f, 0f), new Vector2(-4f, 0f));
-                MenuUI.Fit(sub, 13);
-
-                int askLow = Mathf.Max(25, Mathf.RoundToInt(cap.valueScrap * 0.65f));
-                int askMid = Mathf.Max(50, Mathf.RoundToInt(cap.valueScrap * 0.95f));
-                int askHigh = Mathf.Max(75, Mathf.RoundToInt(cap.valueScrap * 1.25f));
-
-                void PostAt(int price)
+                if (pilot == null || pilot.partInventory == null || pilot.partInventory.Count == 0)
                 {
-                    _forgeCrucible.Remove(cap);
-                    bool ok = online
-                        ? party.ListPartInSquadTrade(pilot, cap, price)
-                        : TradeSessionManager.ListPartForSale(pilot, cap, price);
-                    if (ok) RefreshAll();
+                    var emptyR = MenuUI.Label(_tradeContent,
+                        "NO SPARE PARTS IN LOCKER TO POST.\n\nWin matches to salvage dropped parts or buy parts in SHOP, then post them here to trade with other players!",
+                        20, IronFaunaPalette.UiTextDim, TextAnchor.UpperLeft);
+                    MenuUI.Size(emptyR, 150f);
+                    return;
                 }
 
-                var bLow = MenuUI.CreateButton(row.transform, $"POST {askLow}", 16, IronFaunaPalette.UiSelect, IronFaunaPalette.RarityLegendary, IronFaunaPalette.UiText, () => PostAt(askLow));
-                var tl = bLow.GetComponentInChildren<Text>(); if (tl != null) MenuUI.Fit(tl, 12);
-                MenuUI.Place((RectTransform)bLow.transform, new Vector2(0.55f, 0.14f), new Vector2(0.69f, 0.86f), Vector2.zero, Vector2.zero);
+                foreach (var part in new List<PartInstance>(pilot.partInventory))
+                {
+                    if (part == null) continue;
+                    var cap = part;
+                    Color rCol = ClamshellCatalog.RarityColor(part.rarity);
+                    bool eq = pilot.IsPartEquipped(part.uid);
 
-                var bMid = MenuUI.CreateButton(row.transform, $"POST {askMid}", 16, IronFaunaPalette.OrangeJointCore, IronFaunaPalette.RarityLegendary, IronFaunaPalette.UiText, () => PostAt(askMid));
-                var tm = bMid.GetComponentInChildren<Text>(); if (tm != null) MenuUI.Fit(tm, 12);
-                MenuUI.Place((RectTransform)bMid.transform, new Vector2(0.70f, 0.14f), new Vector2(0.84f, 0.86f), Vector2.zero, Vector2.zero);
+                    var row = MenuUI.Panel(_tradeContent, "Inv_" + part.uid, IronFaunaPalette.WithAlpha(IronFaunaPalette.DarkIron, 0.94f));
+                    MenuUI.Size(row, 98f);
 
-                var bHigh = MenuUI.CreateButton(row.transform, $"POST {askHigh}", 16, IronFaunaPalette.CrimsonFront, IronFaunaPalette.RarityLegendary, IronFaunaPalette.UiText, () => PostAt(askHigh));
-                var th = bHigh.GetComponentInChildren<Text>(); if (th != null) MenuUI.Fit(th, 12);
-                MenuUI.Place((RectTransform)bHigh.transform, new Vector2(0.85f, 0.14f), new Vector2(0.98f, 0.86f), Vector2.zero, Vector2.zero);
+                    var stripe = MenuUI.Panel(row.transform, "RStripe", rCol);
+                    MenuUI.Place(stripe.rectTransform, Vector2.zero, new Vector2(0f, 1f), Vector2.zero, new Vector2(8f, 0f));
+
+                    var title = MenuUI.Label(row.transform, (eq ? "[EQUIPPED] " : "") + part.DisplayTitle, 19, rCol, TextAnchor.MiddleLeft, FontStyle.Bold);
+                    MenuUI.Place(title.rectTransform, new Vector2(0f, 0.52f), new Vector2(0.54f, 1f), new Vector2(18f, 0f), new Vector2(-4f, 0f));
+                    MenuUI.Fit(title, 13);
+
+                    var sub = MenuUI.Label(row.transform, $"{part.CompactStats}  //  Q:{part.qualityPercent}%", 17, IronFaunaPalette.UiText, TextAnchor.MiddleLeft, FontStyle.Bold);
+                    MenuUI.Place(sub.rectTransform, new Vector2(0f, 0.06f), new Vector2(0.54f, 0.52f), new Vector2(18f, 0f), new Vector2(-4f, 0f));
+                    MenuUI.Fit(sub, 13);
+
+                    int askLow = Mathf.Max(25, Mathf.RoundToInt(cap.valueScrap * 0.65f));
+                    int askMid = Mathf.Max(50, Mathf.RoundToInt(cap.valueScrap * 0.95f));
+                    int askHigh = Mathf.Max(75, Mathf.RoundToInt(cap.valueScrap * 1.25f));
+
+                    void PostAt(int price)
+                    {
+                        _forgeCrucible.Remove(cap);
+                        bool ok = online
+                            ? party.ListPartInSquadTrade(pilot, cap, price)
+                            : TradeSessionManager.ListPartForSale(pilot, cap, price);
+                        if (ok) { _tradeShowMyParts = false; RefreshAll(); }
+                    }
+
+                    var bLow = MenuUI.CreateButton(row.transform, $"POST {askLow}", 16, IronFaunaPalette.UiSelect, IronFaunaPalette.RarityLegendary, IronFaunaPalette.UiText, () => PostAt(askLow));
+                    var tl = bLow.GetComponentInChildren<Text>(); if (tl != null) MenuUI.Fit(tl, 12);
+                    MenuUI.Place((RectTransform)bLow.transform, new Vector2(0.55f, 0.14f), new Vector2(0.69f, 0.86f), Vector2.zero, Vector2.zero);
+
+                    var bMid = MenuUI.CreateButton(row.transform, $"POST {askMid}", 16, IronFaunaPalette.OrangeJointCore, IronFaunaPalette.RarityLegendary, IronFaunaPalette.UiText, () => PostAt(askMid));
+                    var tm = bMid.GetComponentInChildren<Text>(); if (tm != null) MenuUI.Fit(tm, 12);
+                    MenuUI.Place((RectTransform)bMid.transform, new Vector2(0.70f, 0.14f), new Vector2(0.84f, 0.86f), Vector2.zero, Vector2.zero);
+
+                    var bHigh = MenuUI.CreateButton(row.transform, $"POST {askHigh}", 16, IronFaunaPalette.CrimsonFront, IronFaunaPalette.RarityLegendary, IronFaunaPalette.UiText, () => PostAt(askHigh));
+                    var th = bHigh.GetComponentInChildren<Text>(); if (th != null) MenuUI.Fit(th, 12);
+                    MenuUI.Place((RectTransform)bHigh.transform, new Vector2(0.85f, 0.14f), new Vector2(0.98f, 0.86f), Vector2.zero, Vector2.zero);
+                }
             }
         }
 
-        // ------------------------------------------------------------------ 4. DEDICATED COACH SCREEN
+        // ------------------------------------------------------------------ 4. DEDICATED COACH CUSTOMIZATION STUDIO (LIVE 3D COACH ON RIGHT HALF!)
         private void BuildCoachScreen(Transform garageRoot)
         {
             var screen = MenuUI.NewRect(garageRoot, "Screen_Coach");
             MenuUI.Fill(screen);
             _hubScreenRoots[HubScreen.Coach] = screen.gameObject;
 
-            var backdrop = MenuUI.Panel(screen, "CoachBackdrop", IronFaunaPalette.WithAlpha(IronFaunaPalette.StudioBackdrop, 0.88f));
-            MenuUI.Place(backdrop.rectTransform, Vector2.zero, Vector2.one, Vector2.zero, new Vector2(0f, -84f));
+            // Left panel holds Coach Appearance + Pilot Upgrades; right half stays completely OPEN showing your live 3D Coach!
+            var panel = MenuUI.Panel(screen, "CoachPanel", IronFaunaPalette.WithAlpha(IronFaunaPalette.UiPanel, 0.86f));
+            MenuUI.Place(panel.rectTransform, Vector2.zero, new Vector2(0f, 1f), new Vector2(28f, 32f), new Vector2(1060f, -104f));
 
-            var left = MenuUI.Panel(screen, "CoachLeft", IronFaunaPalette.WithAlpha(IronFaunaPalette.UiPanel, 0.92f));
-            MenuUI.Place(left.rectTransform, Vector2.zero, new Vector2(0.46f, 1f), new Vector2(32f, 32f), new Vector2(-10f, -108f));
-            _coachLeftContent = MakeScrollContent(left.transform, "CoachLeft", 16f, 16f);
+            var title = MenuUI.Label(panel.transform, "COACH STUDIO  //  CUSTOMIZE YOUR RINGSIDE COACH", 26, IronFaunaPalette.HazardYellow, TextAnchor.MiddleLeft, FontStyle.Bold);
+            MenuUI.Place(title.rectTransform, new Vector2(0f, 1f), Vector2.one, new Vector2(22f, -54f), new Vector2(-22f, -10f));
+            MenuUI.Fit(title, 15);
 
-            var right = MenuUI.Panel(screen, "CoachRight", IronFaunaPalette.WithAlpha(IronFaunaPalette.UiPanel, 0.92f));
-            MenuUI.Place(right.rectTransform, new Vector2(0.48f, 0f), Vector2.one, new Vector2(10f, 32f), new Vector2(-32f, -108f));
-            _coachRightContent = MakeScrollContent(right.transform, "CoachRight", 16f, 16f);
+            var tabRow = MenuUI.NewRect(panel.transform, "CoachSubTabs");
+            MenuUI.Place(tabRow, new Vector2(0f, 1f), Vector2.one, new Vector2(18f, -118f), new Vector2(-18f, -62f));
+            var ch = MenuUI.HStack(tabRow.gameObject, 10f, 0); ch.childForceExpandWidth = true;
+
+            var lookTab = MenuUI.CreateButton(tabRow, "APPEARANCE & IDENTITY", 20, IronFaunaPalette.UiSelect, IronFaunaPalette.HazardYellow, IronFaunaPalette.UiText, () => { _coachShowUpgrades = false; RefreshAll(); });
+            MenuUI.Size(lookTab, 54f, 180f, 1f);
+            _coachTabLookBtn = lookTab.targetGraphic as Image;
+
+            var upgTab = MenuUI.CreateButton(tabRow, "PILOT UPGRADES & STATS", 20, IronFaunaPalette.UiButton, IronFaunaPalette.CyanEnergy, IronFaunaPalette.UiText, () => { _coachShowUpgrades = true; RefreshAll(); });
+            MenuUI.Size(upgTab, 54f, 180f, 1f);
+            _coachTabUpgradesBtn = upgTab.targetGraphic as Image;
+
+            _coachContent = MakeScrollContent(panel.transform, "CoachContent", 128f, 16f);
+
+            var backShop = MenuUI.CreateButton(screen, "RETURN TO SHOP", 22, IronFaunaPalette.UiButton, IronFaunaPalette.UiSelect, IronFaunaPalette.UiText, () => SelectHubScreen(HubScreen.Shop));
+            MenuUI.Place((RectTransform)backShop.transform, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-340f, 32f), new Vector2(-28f, 102f));
 
             screen.gameObject.SetActive(false);
         }
 
-        private void RefreshCoachScreen(PilotProfile pilot)
+        private void ApplyCoachLookChange(PilotProfile pilot)
         {
-            if (_coachLeftContent == null || _coachRightContent == null || pilot == null) return;
-            for (int i = _coachLeftContent.childCount - 1; i >= 0; i--) Destroy(_coachLeftContent.GetChild(i).gameObject);
-            for (int i = _coachRightContent.childCount - 1; i >= 0; i--) Destroy(_coachRightContent.GetChild(i).gameObject);
-
-            var hdrL = MenuUI.Label(_coachLeftContent, "RINGSIDE COACH CUSTOMIZATION", 26, IronFaunaPalette.HazardYellow, TextAnchor.MiddleLeft, FontStyle.Bold);
-            MenuUI.Size(hdrL, 46f);
-
-            var nameLbl = MenuUI.Label(_coachLeftContent, "COACH / PILOT NAME:", 20, IronFaunaPalette.UiTextDim, TextAnchor.MiddleLeft, FontStyle.Bold);
-            MenuUI.Size(nameLbl, 34f);
-            var nameField = BuildInputField(_coachLeftContent, pilot.name);
-            MenuUI.Size((RectTransform)nameField.transform, 58f);
-            nameField.characterLimit = 16;
-            nameField.onEndEdit.AddListener(v =>
-            {
-                if (!string.IsNullOrWhiteSpace(v))
-                {
-                    pilot.name = v.Trim().ToUpperInvariant();
-                    PilotStore.Save();
-                    PartySession.Existing?.NotifyLocalProfileChanged();
-                    RefreshAll();
-                }
-            });
-
-            var clanLbl = MenuUI.Label(_coachLeftContent, "TEAM / CLAN TAG (SHOWN ABOVE COACH IN RING, MAX 6):", 20, IronFaunaPalette.UiTextDim, TextAnchor.MiddleLeft, FontStyle.Bold);
-            MenuUI.Size(clanLbl, 34f);
-            var clanField = BuildInputField(_coachLeftContent, pilot.clan);
-            MenuUI.Size((RectTransform)clanField.transform, 58f);
-            clanField.characterLimit = 6;
-            clanField.onEndEdit.AddListener(v =>
-            {
-                pilot.clan = (v ?? "").Trim().ToUpperInvariant();
-                PilotStore.Save();
-                PartySession.Existing?.NotifyLocalProfileChanged();
-                RefreshAll();
-            });
-
-            int suitCount = IronFaunaPalette.CoachSuits.Length;
-            var suitCycler = MenuUI.CreateCycler(_coachLeftContent, "Coach suit",
-                () => { pilot.coachSuit = ((pilot.coachSuit - 1) % suitCount + suitCount) % suitCount; PilotStore.Save(); PartySession.Existing?.NotifyLocalProfileChanged(); RefreshAll(); },
-                () => { pilot.coachSuit = (pilot.coachSuit + 1) % suitCount; PilotStore.Save(); PartySession.Existing?.NotifyLocalProfileChanged(); RefreshAll(); });
-            suitCycler.Value.text = IronFaunaPalette.CoachSuitNames[Mathf.Clamp(pilot.coachSuit, 0, suitCount - 1)];
-
-            var skinCycler = MenuUI.CreateCycler(_coachLeftContent, "Coach skin",
-                () => { pilot.coachSkin = 1 - Mathf.Clamp(pilot.coachSkin, 0, 1); PilotStore.Save(); PartySession.Existing?.NotifyLocalProfileChanged(); RefreshAll(); },
-                () => { pilot.coachSkin = 1 - Mathf.Clamp(pilot.coachSkin, 0, 1); PilotStore.Save(); PartySession.Existing?.NotifyLocalProfileChanged(); RefreshAll(); });
-            skinCycler.Value.text = pilot.coachSkin == 0 ? "LIGHT" : "DARK";
-
-            var switchPilot = MenuUI.CreateCycler(_coachLeftContent, "Active pilot",
-                () => { PilotStore.GaragePilotIndex = (PilotStore.GaragePilotIndex - 1 + PilotStore.Count) % PilotStore.Count; _loadout = PilotStore.GaragePilot.loadout.Clone(); _forgeCrucible.Clear(); RebuildMech(); RefreshAll(); },
-                () => { PilotStore.GaragePilotIndex = (PilotStore.GaragePilotIndex + 1) % PilotStore.Count; _loadout = PilotStore.GaragePilot.loadout.Clone(); _forgeCrucible.Clear(); RebuildMech(); RefreshAll(); });
-            switchPilot.Value.text = $"{pilot.name} ({PilotStore.GaragePilotIndex + 1}/{PilotStore.Count})";
-
-            if (PilotStore.Count < PilotStore.MaxPilots)
-            {
-                var newPilot = MenuUI.CreateButton(_coachLeftContent, "+ CREATE NEW LV 0 PILOT", 22, IronFaunaPalette.CrimsonFront, IronFaunaPalette.OrangeJointCore, IronFaunaPalette.UiText, () =>
-                {
-                    PilotStore.Create();
-                    PilotStore.GaragePilotIndex = PilotStore.Count - 1;
-                    _loadout = PilotStore.GaragePilot.loadout.Clone();
-                    _forgeCrucible.Clear();
-                    RebuildMech();
-                    RefreshAll();
-                });
-                MenuUI.Size(newPilot, 60f);
-            }
-
-            int lv = pilot.Level;
-            int xpNow = pilot.xp - PilotUpgrades.XpForLevel(lv);
-            int xpNeed = PilotUpgrades.XpForLevel(lv + 1) - PilotUpgrades.XpForLevel(lv);
-            var hdrR = MenuUI.Label(_coachRightContent, $"PILOT STATS  //  LV {lv} (XP {xpNow}/{xpNeed})  //  {pilot.wins}W - {pilot.matches - pilot.wins}L ({pilot.knockouts} KOs)", 22, IronFaunaPalette.CyanEnergy, TextAnchor.MiddleLeft, FontStyle.Bold);
-            MenuUI.Size(hdrR, 46f);
-            MenuUI.Fit(hdrR, 14);
-
-            for (int t = 0; t < PilotUpgrades.TrackCount; t++)
-            {
-                int track = t;
-                int cur = pilot.UpgradeLevel(track);
-                int cost = PilotUpgrades.NextTierCost(pilot, track);
-                int needLv = PilotUpgrades.NextTierLevelNeeded(pilot, track);
-                bool can = PilotUpgrades.CanUpgrade(pilot, track);
-
-                var row = MenuUI.Panel(_coachRightContent, "Track_" + track, IronFaunaPalette.WithAlpha(IronFaunaPalette.DarkIron, 0.92f));
-                MenuUI.Size(row, 84f);
-
-                var tl = MenuUI.Label(row.transform, $"{PilotUpgrades.TrackNames[track]}  (TIER {cur}/{PilotUpgrades.MaxTier})", 21, IronFaunaPalette.UiText, TextAnchor.MiddleLeft, FontStyle.Bold);
-                MenuUI.Place(tl.rectTransform, new Vector2(0f, 0.52f), new Vector2(0.68f, 1f), new Vector2(16f, 0f), Vector2.zero);
-                MenuUI.Fit(tl, 14);
-
-                var sub = MenuUI.Label(row.transform, $"{PilotUpgrades.TrackPerTier[track]} PER TIER", 18, IronFaunaPalette.UiAccent, TextAnchor.MiddleLeft);
-                MenuUI.Place(sub.rectTransform, new Vector2(0f, 0.06f), new Vector2(0.68f, 0.52f), new Vector2(16f, 0f), Vector2.zero);
-                MenuUI.Fit(sub, 13);
-
-                string bTxt = cur >= PilotUpgrades.MaxTier ? "MAXED" : (pilot.Level < needLv ? $"LV {needLv}" : $"BUY {cost} CR");
-                var ub = MenuUI.CreateButton(row.transform, bTxt, 18, can ? IronFaunaPalette.OrangeJointCore : IronFaunaPalette.UiButton, IronFaunaPalette.RarityLegendary, IronFaunaPalette.UiText, () =>
-                {
-                    if (PilotUpgrades.Upgrade(pilot, track)) { RebuildMech(); RefreshAll(); }
-                });
-                ub.interactable = can;
-                MenuUI.Place((RectTransform)ub.transform, new Vector2(0.70f, 0.14f), new Vector2(0.98f, 0.86f), Vector2.zero, Vector2.zero);
-            }
-
-            var chipsBtn = MenuUI.CreateButton(_coachRightContent, "OPEN FULL PILOTS & ILLEGAL CHIPS SCREEN", 21, IronFaunaPalette.UiSelect, IronFaunaPalette.OrangeJointCore, IronFaunaPalette.UiText, ShowPilots);
-            MenuUI.Size(chipsBtn, 60f);
+            PilotStore.Save();
+            _hubEnvStages?.SyncCoachAppearance(pilot);
+            PartySession.Existing?.NotifyLocalProfileChanged();
+            RefreshAll();
         }
 
-        // ------------------------------------------------------------------ 5. OUTSIDE BACK ALLEY BLACK MARKET (REFRESHES EVERY PLAYED ROUND!)
+        private void RefreshCoachScreen(PilotProfile pilot)
+        {
+            if (_coachContent == null || pilot == null) return;
+            for (int i = _coachContent.childCount - 1; i >= 0; i--) Destroy(_coachContent.GetChild(i).gameObject);
+
+            if (_coachTabLookBtn != null) _coachTabLookBtn.color = !_coachShowUpgrades ? IronFaunaPalette.UiSelect : IronFaunaPalette.UiButton;
+            if (_coachTabUpgradesBtn != null) _coachTabUpgradesBtn.color = _coachShowUpgrades ? IronFaunaPalette.OrangeJointCore : IronFaunaPalette.UiButton;
+
+            if (!_coachShowUpgrades)
+            {
+                var nameLbl = MenuUI.Label(_coachContent, "COACH / PILOT NAME:", 19, IronFaunaPalette.UiTextDim, TextAnchor.MiddleLeft, FontStyle.Bold);
+                MenuUI.Size(nameLbl, 30f);
+                var nameField = BuildInputField(_coachContent, pilot.name);
+                MenuUI.Size((RectTransform)nameField.transform, 54f);
+                nameField.characterLimit = 16;
+                nameField.onEndEdit.AddListener(v =>
+                {
+                    if (!string.IsNullOrWhiteSpace(v))
+                    {
+                        pilot.name = v.Trim().ToUpperInvariant();
+                        ApplyCoachLookChange(pilot);
+                    }
+                });
+
+                var clanLbl = MenuUI.Label(_coachContent, "TEAM / CLAN TAG (SHOWN ABOVE COACH IN RING, MAX 6):", 19, IronFaunaPalette.UiTextDim, TextAnchor.MiddleLeft, FontStyle.Bold);
+                MenuUI.Size(clanLbl, 30f);
+                var clanField = BuildInputField(_coachContent, pilot.clan);
+                MenuUI.Size((RectTransform)clanField.transform, 54f);
+                clanField.characterLimit = 6;
+                clanField.onEndEdit.AddListener(v =>
+                {
+                    pilot.clan = (v ?? "").Trim().ToUpperInvariant();
+                    ApplyCoachLookChange(pilot);
+                });
+
+                int suitCount = IronFaunaPalette.CoachSuits.Length;
+                var suitCycler = MenuUI.CreateCycler(_coachContent, "Suit color",
+                    () => { pilot.coachSuit = ((pilot.coachSuit - 1) % suitCount + suitCount) % suitCount; ApplyCoachLookChange(pilot); },
+                    () => { pilot.coachSuit = (pilot.coachSuit + 1) % suitCount; ApplyCoachLookChange(pilot); });
+                suitCycler.Value.text = IronFaunaPalette.CoachSuitNames[Mathf.Abs(pilot.coachSuit) % suitCount];
+
+                int skinCount = IronFaunaPalette.CoachSkins.Length;
+                var skinCycler = MenuUI.CreateCycler(_coachContent, "Skin / Frame",
+                    () => { pilot.coachSkin = ((pilot.coachSkin - 1) % skinCount + skinCount) % skinCount; ApplyCoachLookChange(pilot); },
+                    () => { pilot.coachSkin = (pilot.coachSkin + 1) % skinCount; ApplyCoachLookChange(pilot); });
+                skinCycler.Value.text = IronFaunaPalette.CoachSkinNames[Mathf.Abs(pilot.coachSkin) % skinCount];
+
+                int hatCount = IronFaunaPalette.CoachHatNames.Length;
+                var hatCycler = MenuUI.CreateCycler(_coachContent, "Headgear",
+                    () => { pilot.coachHat = ((pilot.coachHat - 1) % hatCount + hatCount) % hatCount; ApplyCoachLookChange(pilot); },
+                    () => { pilot.coachHat = (pilot.coachHat + 1) % hatCount; ApplyCoachLookChange(pilot); });
+                hatCycler.Value.text = IronFaunaPalette.CoachHatNames[Mathf.Abs(pilot.coachHat) % hatCount];
+
+                int eyeCount = IronFaunaPalette.CoachEyewearNames.Length;
+                var eyeCycler = MenuUI.CreateCycler(_coachContent, "Eyewear",
+                    () => { pilot.coachEyewear = ((pilot.coachEyewear - 1) % eyeCount + eyeCount) % eyeCount; ApplyCoachLookChange(pilot); },
+                    () => { pilot.coachEyewear = (pilot.coachEyewear + 1) % eyeCount; ApplyCoachLookChange(pilot); });
+                eyeCycler.Value.text = IronFaunaPalette.CoachEyewearNames[Mathf.Abs(pilot.coachEyewear) % eyeCount];
+
+                int gearCount = IronFaunaPalette.CoachGearNames.Length;
+                var gearCycler = MenuUI.CreateCycler(_coachContent, "Outerwear",
+                    () => { pilot.coachGear = ((pilot.coachGear - 1) % gearCount + gearCount) % gearCount; ApplyCoachLookChange(pilot); },
+                    () => { pilot.coachGear = (pilot.coachGear + 1) % gearCount; ApplyCoachLookChange(pilot); });
+                gearCycler.Value.text = IronFaunaPalette.CoachGearNames[Mathf.Abs(pilot.coachGear) % gearCount];
+
+                int accCount = IronFaunaPalette.CoachAccents.Length;
+                var accCycler = MenuUI.CreateCycler(_coachContent, "Accent trim",
+                    () => { pilot.coachAccent = ((pilot.coachAccent - 1) % accCount + accCount) % accCount; ApplyCoachLookChange(pilot); },
+                    () => { pilot.coachAccent = (pilot.coachAccent + 1) % accCount; ApplyCoachLookChange(pilot); });
+                accCycler.Value.text = IronFaunaPalette.CoachAccentNames[Mathf.Abs(pilot.coachAccent) % accCount];
+
+                var switchPilot = MenuUI.CreateCycler(_coachContent, "Active pilot",
+                    () => { PilotStore.GaragePilotIndex = (PilotStore.GaragePilotIndex - 1 + PilotStore.Count) % PilotStore.Count; _loadout = PilotStore.GaragePilot.loadout.Clone(); _forgeCrucible.Clear(); RebuildMech(); _hubEnvStages?.SyncCoachAppearance(PilotStore.GaragePilot); RefreshAll(); },
+                    () => { PilotStore.GaragePilotIndex = (PilotStore.GaragePilotIndex + 1) % PilotStore.Count; _loadout = PilotStore.GaragePilot.loadout.Clone(); _forgeCrucible.Clear(); RebuildMech(); _hubEnvStages?.SyncCoachAppearance(PilotStore.GaragePilot); RefreshAll(); });
+                switchPilot.Value.text = $"{pilot.name} ({PilotStore.GaragePilotIndex + 1}/{PilotStore.Count})";
+
+                if (PilotStore.Count < PilotStore.MaxPilots)
+                {
+                    var newPilot = MenuUI.CreateButton(_coachContent, "+ CREATE NEW LV 0 PILOT", 21, IronFaunaPalette.CrimsonFront, IronFaunaPalette.OrangeJointCore, IronFaunaPalette.UiText, () =>
+                    {
+                        PilotStore.Create();
+                        PilotStore.GaragePilotIndex = PilotStore.Count - 1;
+                        _loadout = PilotStore.GaragePilot.loadout.Clone();
+                        _forgeCrucible.Clear();
+                        RebuildMech();
+                        _hubEnvStages?.SyncCoachAppearance(PilotStore.GaragePilot);
+                        RefreshAll();
+                    });
+                    MenuUI.Size(newPilot, 58f);
+                }
+            }
+            else
+            {
+                int lv = pilot.Level;
+                int xpNow = pilot.xp - PilotUpgrades.XpForLevel(lv);
+                int xpNeed = PilotUpgrades.XpForLevel(lv + 1) - PilotUpgrades.XpForLevel(lv);
+                var hdrR = MenuUI.Label(_coachContent, $"PILOT LV {lv} (XP {xpNow}/{xpNeed})  //  {pilot.wins}W - {pilot.matches - pilot.wins}L ({pilot.knockouts} KOs)  //  {pilot.scrap:N0} CR", 21, IronFaunaPalette.CyanEnergy, TextAnchor.MiddleLeft, FontStyle.Bold);
+                MenuUI.Size(hdrR, 44f);
+                MenuUI.Fit(hdrR, 14);
+
+                for (int t = 0; t < PilotUpgrades.TrackCount; t++)
+                {
+                    int track = t;
+                    int cur = pilot.UpgradeLevel(track);
+                    int cost = PilotUpgrades.NextTierCost(pilot, track);
+                    int needLv = PilotUpgrades.NextTierLevelNeeded(pilot, track);
+                    bool can = PilotUpgrades.CanUpgrade(pilot, track);
+
+                    var row = MenuUI.Panel(_coachContent, "Track_" + track, IronFaunaPalette.WithAlpha(IronFaunaPalette.DarkIron, 0.94f));
+                    MenuUI.Size(row, 86f);
+
+                    var tl = MenuUI.Label(row.transform, $"{PilotUpgrades.TrackNames[track]}  (TIER {cur}/{PilotUpgrades.MaxTier})", 21, IronFaunaPalette.UiText, TextAnchor.MiddleLeft, FontStyle.Bold);
+                    MenuUI.Place(tl.rectTransform, new Vector2(0f, 0.52f), new Vector2(0.68f, 1f), new Vector2(16f, 0f), Vector2.zero);
+                    MenuUI.Fit(tl, 14);
+
+                    var sub = MenuUI.Label(row.transform, $"{PilotUpgrades.TrackPerTier[track]} PER TIER", 18, IronFaunaPalette.UiAccent, TextAnchor.MiddleLeft);
+                    MenuUI.Place(sub.rectTransform, new Vector2(0f, 0.06f), new Vector2(0.68f, 0.52f), new Vector2(16f, 0f), Vector2.zero);
+                    MenuUI.Fit(sub, 13);
+
+                    string bTxt = cur >= PilotUpgrades.MaxTier ? "MAXED" : (pilot.Level < needLv ? $"LV {needLv}" : $"BUY {cost} CR");
+                    var ub = MenuUI.CreateButton(row.transform, bTxt, 18, can ? IronFaunaPalette.OrangeJointCore : IronFaunaPalette.UiButton, IronFaunaPalette.RarityLegendary, IronFaunaPalette.UiText, () =>
+                    {
+                        if (PilotUpgrades.Upgrade(pilot, track)) { RebuildMech(); RefreshAll(); }
+                    });
+                    ub.interactable = can;
+                    MenuUI.Place((RectTransform)ub.transform, new Vector2(0.70f, 0.14f), new Vector2(0.98f, 0.86f), Vector2.zero, Vector2.zero);
+                }
+
+                var chipHint = MenuUI.Label(_coachContent, "Looking for Illegal Black Market Chips? Visit BLK MKT -> ILLEGAL CHIPS outside in the back alley!", 18, IronFaunaPalette.ContrabandRed, TextAnchor.MiddleLeft, FontStyle.Bold);
+                MenuUI.Size(chipHint, 46f);
+                MenuUI.Fit(chipHint, 13);
+            }
+        }
+
+        // ------------------------------------------------------------------ 5. OUTSIDE BACK ALLEY BLACK MARKET (CONTRABAND PARTS + ILLEGAL CHIPS!)
         private void BuildBlackMarketScreen(Transform garageRoot)
         {
             var screen = MenuUI.NewRect(garageRoot, "Screen_BlackMarket");
             MenuUI.Fill(screen);
             _hubScreenRoots[HubScreen.BlackMarket] = screen.gameObject;
 
-            // Left half: Contraband stock & Mystery Salvage Crate; Right half stays OPEN showing the 3D Outside Back Alley & shady dealer "Rust-Eye" Giddy!
-            var panel = MenuUI.Panel(screen, "BmPanel", IronFaunaPalette.WithAlpha(IronFaunaPalette.UiPanel, 0.84f));
-            MenuUI.Place(panel.rectTransform, Vector2.zero, new Vector2(0f, 1f), new Vector2(28f, 32f), new Vector2(1060f, -104f));
+            // Left half: Contraband stock & Illegal Chips; Right half stays OPEN showing the 3D Outside Back Alley & shady dealer "Rust-Eye" Giddy!
+            var panel = MenuUI.Panel(screen, "BmPanel", IronFaunaPalette.WithAlpha(IronFaunaPalette.UiPanel, 0.86f));
+            MenuUI.Place(panel.rectTransform, Vector2.zero, new Vector2(0f, 1f), new Vector2(28f, 32f), new Vector2(1080f, -104f));
 
             var title = MenuUI.Label(panel.transform, "OUTSIDE BACK ALLEY  //  \"RUST-EYE\" GIDDY'S BLACK MARKET", 26, IronFaunaPalette.ContrabandRed, TextAnchor.MiddleLeft, FontStyle.Bold);
             MenuUI.Place(title.rectTransform, new Vector2(0f, 1f), Vector2.one, new Vector2(22f, -54f), new Vector2(-22f, -10f));
@@ -957,10 +1028,26 @@ namespace IronFauna.Menu
             MenuUI.Place(_bmHeaderLabel.rectTransform, new Vector2(0f, 1f), Vector2.one, new Vector2(22f, -88f), new Vector2(-22f, -54f));
             MenuUI.Fit(_bmHeaderLabel, 14);
 
-            _bmContent = MakeScrollContent(panel.transform, "BmList", 96f, 188f);
+            // Sub-tabs: CONTRABAND PARTS (rotates every round) | ILLEGAL CHIPS (permanent combat hardware with trade-offs)
+            var tabRow = MenuUI.NewRect(panel.transform, "BmSubTabs");
+            MenuUI.Place(tabRow, new Vector2(0f, 1f), Vector2.one, new Vector2(18f, -150f), new Vector2(-18f, -94f));
+            var bh = MenuUI.HStack(tabRow.gameObject, 10f, 0); bh.childForceExpandWidth = true;
+
+            var partsTab = MenuUI.CreateButton(tabRow, "CONTRABAND PARTS (ROTATES EVERY ROUND)", 19, IronFaunaPalette.ContrabandRed, IronFaunaPalette.OrangeJointCore, IronFaunaPalette.UiText, () => { _bmShowChips = false; RefreshAll(); });
+            MenuUI.Size(partsTab, 54f, 180f, 1f);
+            var pt = partsTab.GetComponentInChildren<Text>(); if (pt != null) MenuUI.Fit(pt, 13);
+            _bmTabPartsBtn = partsTab.targetGraphic as Image;
+
+            var chipsTab = MenuUI.CreateButton(tabRow, "ILLEGAL CHIPS (BLACK MARKET MODS)", 19, IronFaunaPalette.UiButton, IronFaunaPalette.ContrabandRed, IronFaunaPalette.UiText, () => { _bmShowChips = true; RefreshAll(); });
+            MenuUI.Size(chipsTab, 54f, 180f, 1f);
+            var cht = chipsTab.GetComponentInChildren<Text>(); if (cht != null) MenuUI.Fit(cht, 13);
+            _bmTabChipsBtn = chipsTab.targetGraphic as Image;
+
+            _bmContent = MakeScrollContent(panel.transform, "BmList", 160f, 188f);
 
             // Bottom Mystery Salvage Crate box inside left panel
             var crateBox = MenuUI.Panel(panel.transform, "BmCrateBox", IronFaunaPalette.WithAlpha(IronFaunaPalette.DarkIron, 0.96f));
+            _bmCrateBoxGo = crateBox.gameObject;
             MenuUI.Place(crateBox.rectTransform, Vector2.zero, new Vector2(1f, 0f), new Vector2(18f, 16f), new Vector2(-18f, 178f));
             var cEdge = MenuUI.Panel(crateBox.transform, "Edge", IronFaunaPalette.RarityLegendary);
             MenuUI.Place(cEdge.rectTransform, Vector2.zero, new Vector2(0f, 1f), Vector2.zero, new Vector2(8f, 0f));
@@ -986,10 +1073,71 @@ namespace IronFauna.Menu
             if (_bmContent == null) return;
             for (int i = _bmContent.childCount - 1; i >= 0; i--) Destroy(_bmContent.GetChild(i).gameObject);
 
+            if (_bmTabPartsBtn != null) _bmTabPartsBtn.color = !_bmShowChips ? IronFaunaPalette.ContrabandRed : IronFaunaPalette.UiButton;
+            if (_bmTabChipsBtn != null) _bmTabChipsBtn.color = _bmShowChips ? IronFaunaPalette.ContrabandRed : IronFaunaPalette.UiButton;
+            if (_bmCrateBoxGo != null) _bmCrateBoxGo.SetActive(!_bmShowChips);
+
             int scrap = pilot != null ? pilot.scrap : 0;
             int lv = pilot != null ? pilot.Level : 0;
             if (_bmHeaderLabel != null)
-                _bmHeaderLabel.text = $"{BlackMarketManager.RefreshStatusText}   //   LV {lv}   //   {scrap:N0} SCRAP";
+            {
+                _bmHeaderLabel.text = _bmShowChips
+                    ? $"ILLEGAL COMBAT HARDWARE (VISIBLE ON MECH, REAL TRADE-OFFS)   //   LV {lv}   //   {scrap:N0} CR"
+                    : $"{BlackMarketManager.RefreshStatusText}   //   LV {lv}   //   {scrap:N0} CR";
+            }
+
+            if (_bmShowChips)
+            {
+                foreach (var chip in PilotUpgrades.Chips)
+                {
+                    var cap = chip;
+                    bool owned = pilot != null && pilot.chips != null && pilot.chips.Contains(chip.id);
+                    bool active = owned && pilot.IsChipActive(chip.id);
+                    bool lvLocked = !owned && lv < chip.minLevel;
+                    bool canBuy = !owned && !lvLocked && scrap >= chip.cost;
+
+                    var row = MenuUI.Panel(_bmContent, "Chip_" + chip.id,
+                        active ? IronFaunaPalette.WithAlpha(IronFaunaPalette.ContrabandRed, 0.30f) : IronFaunaPalette.WithAlpha(IronFaunaPalette.DarkIron, 0.94f));
+                    MenuUI.Size(row, 96f);
+
+                    var stripe = MenuUI.Panel(row.transform, "RStripe", active ? IronFaunaPalette.UiStatusGood : IronFaunaPalette.ContrabandRed);
+                    MenuUI.Place(stripe.rectTransform, Vector2.zero, new Vector2(0f, 1f), Vector2.zero, new Vector2(9f, 0f));
+
+                    string tag = owned ? (active ? " [ACTIVE]" : " [OFF]") : $" [LV {chip.minLevel}]";
+                    var title = MenuUI.Label(row.transform, chip.name + tag, 21, active ? IronFaunaPalette.HazardYellow : IronFaunaPalette.UiText, TextAnchor.MiddleLeft, FontStyle.Bold);
+                    MenuUI.Place(title.rectTransform, new Vector2(0f, 0.54f), new Vector2(0.75f, 1f), new Vector2(18f, 0f), new Vector2(-4f, -2f));
+                    MenuUI.Fit(title, 14);
+
+                    var desc = MenuUI.Label(row.transform, chip.desc, 17, IronFaunaPalette.OrangeJointCore, TextAnchor.MiddleLeft, FontStyle.Bold);
+                    MenuUI.Place(desc.rectTransform, new Vector2(0f, 0.06f), new Vector2(0.75f, 0.54f), new Vector2(18f, 0f), new Vector2(-4f, 0f));
+                    MenuUI.Fit(desc, 12);
+
+                    string bLbl = owned ? (active ? "TURN OFF" : "TURN ON") : (lvLocked ? $"LV {chip.minLevel}" : $"BUY {chip.cost}");
+                    Color bCol = owned ? (active ? IronFaunaPalette.UiStatusGood : IronFaunaPalette.UiButton)
+                                       : (canBuy ? IronFaunaPalette.ContrabandRed : IronFaunaPalette.UiButton);
+                    Color tCol = (owned && active) ? IronFaunaPalette.DarkIron : IronFaunaPalette.UiText;
+
+                    var btn = MenuUI.CreateButton(row.transform, bLbl, 18, bCol, IronFaunaPalette.OrangeJointCore, tCol, () =>
+                    {
+                        if (pilot == null) return;
+                        if (owned)
+                        {
+                            PilotUpgrades.ToggleChip(pilot, cap.id);
+                            RebuildMech();
+                            RefreshAll();
+                        }
+                        else if (PilotUpgrades.BuyChip(pilot, cap))
+                        {
+                            RebuildMech();
+                            RefreshAll();
+                        }
+                    });
+                    btn.interactable = owned || canBuy;
+                    MenuUI.Place((RectTransform)btn.transform, new Vector2(0.77f, 0.14f), new Vector2(0.98f, 0.86f), Vector2.zero, Vector2.zero);
+                }
+                return;
+            }
+
             if (_bmCrateBtn != null)
                 _bmCrateBtn.interactable = pilot != null && pilot.scrap >= BlackMarketManager.MysteryCrateCost;
 

@@ -201,8 +201,34 @@ namespace IronFauna.Core
             new Color32(0x4E, 0x5A, 0x2E, 0xFF), // #4E5A2E Army surplus olive
             new Color32(0xC2, 0x6A, 0x1C, 0xFF), // #C26A1C Hi-vis orange
             new Color32(0xD8, 0xD4, 0xC8, 0xFF), // #D8D4C8 Lab white
+            new Color32(0x8C, 0x6E, 0x22, 0xFF), // #8C6E22 VIP Gold jacket
+            new Color32(0x46, 0x24, 0x66, 0xFF), // #462466 Underground purple
         };
-        public static readonly string[] CoachSuitNames = { "PIT CHARCOAL", "CORNER BLUE", "CORNER RED", "SURPLUS OLIVE", "HI-VIS ORANGE", "LAB WHITE" };
+        public static readonly string[] CoachSuitNames = { "PIT CHARCOAL", "CORNER BLUE", "CORNER RED", "SURPLUS OLIVE", "HI-VIS ORANGE", "LAB WHITE", "VIP GOLD", "NEON PURPLE" };
+
+        public static readonly Color[] CoachSkins =
+        {
+            new Color32(0xD8, 0xAD, 0x8E, 0xFF), // Fair
+            new Color32(0xB0, 0x86, 0x6A, 0xFF), // Tan
+            new Color32(0x8A, 0x5E, 0x42, 0xFF), // Bronze
+            new Color32(0x52, 0x36, 0x26, 0xFF), // Deep
+            new Color32(0x8E, 0x99, 0xA6, 0xFF), // Chrome Cyborg
+        };
+        public static readonly string[] CoachSkinNames = { "FAIR", "TAN", "BRONZE", "DEEP", "CHROME CYBORG" };
+
+        public static readonly Color[] CoachAccents =
+        {
+            HazardYellow,
+            CyanEnergy,
+            CrimsonFront,
+            GoldTrim,
+            AcidVenom,
+            OrangeJointCore,
+        };
+        public static readonly string[] CoachAccentNames = { "HAZARD YELLOW", "CYBER CYAN", "PIT CRIMSON", "GOLD TRIM", "ACID GREEN", "PLASMA ORANGE" };
+        public static readonly string[] CoachHatNames = { "PIT CAP", "WELDING MASK", "BEANIE", "CYBER HELM", "HARD HAT", "HEADSET ONLY" };
+        public static readonly string[] CoachEyewearNames = { "NONE", "SHADES", "CYBER EYE", "GOGGLES", "AR VISOR" };
+        public static readonly string[] CoachGearNames = { "PIT VEST", "SHOULDER PADS", "TECH PACK", "SAFETY HARNESS", "TRENCH COLLAR" };
 
         public struct PaintScheme
         {
@@ -234,6 +260,52 @@ namespace IronFauna.Core
             int count = PaintSchemes.Length;
             return PaintSchemes[((index % count) + count) % count];
         }
+
+        // ---- Venues (owner 2026-11-29: city street, construction site, skyscraper roof, aquarium, car dealership,
+        // underground fight club, Roman colosseum) and the fight coaches' control gear
+        public static readonly Color StreetDuskZenith  = new Color32(0x34, 0x45, 0x72, 0xFF); // #344572 Main Street evening sky
+        public static readonly Color StreetDuskHorizon = new Color32(0xF0, 0x9A, 0x5E, 0xFF); // #F09A5E Main Street sunset glow
+        public static readonly Color StorefrontBrick   = new Color32(0x8A, 0x46, 0x34, 0xFF); // #8A4634 Old brick facades
+        public static readonly Color StorefrontAwning  = new Color32(0x2E, 0x7D, 0x5B, 0xFF); // #2E7D5B Green shop awnings
+        public static readonly Color SiteOrange        = new Color32(0xF2, 0x6A, 0x1B, 0xFF); // #F26A1B Safety orange, crane paint
+        public static readonly Color SiteConcrete      = new Color32(0x9A, 0x96, 0x8E, 0xFF); // #9A968E Raw concrete
+        public static readonly Color SiteGravel        = new Color32(0x7C, 0x78, 0x70, 0xFF); // #7C7870 Gravel
+        public static readonly Color SiteMud           = new Color32(0x5C, 0x45, 0x30, 0xFF); // #5C4530 Churned mud
+        public static readonly Color SiteSkyZenith     = new Color32(0x5E, 0x8F, 0xC7, 0xFF); // #5E8FC7 Hazy noon sky
+        public static readonly Color SiteSkyHorizon    = new Color32(0xD9, 0xC9, 0xA8, 0xFF); // #D9C9A8 Dusty horizon
+        public static readonly Color RoofConcrete      = new Color32(0x8E, 0x90, 0x96, 0xFF); // #8E9096 Rooftop slab
+        public static readonly Color AviationRed       = new Color32(0xFF, 0x26, 0x20, 0xFF); // #FF2620 Mast warning lights
+        public static readonly Color RoofSkyZenith     = new Color32(0x1B, 0x22, 0x44, 0xFF); // #1B2244 High-altitude dusk
+        public static readonly Color RoofSkyHorizon    = new Color32(0xE8, 0x6A, 0x4A, 0xFF); // #E86A4A Sunset band below the roof
+        public static readonly Color RoofCityGlow      = new Color32(0xFF, 0xB8, 0x5C, 0xFF); // #FFB85C Streetlight grid far below
+        public static readonly Color AquaDeep          = new Color32(0x0B, 0x3A, 0x5C, 0xFF); // #0B3A5C Deep tank water
+        public static readonly Color AquaWater         = new Color32(0x1C, 0x7F, 0xB8, 0xFF); // #1C7FB8 Lit tank water
+        public static readonly Color AquaGlass         = new Color32(0x8F, 0xD8, 0xFF, 0xFF); // #8FD8FF Acrylic panels
+        public static readonly Color AquaTile          = new Color32(0x1E, 0x2A, 0x36, 0xFF); // #1E2A36 Dark gallery floor
+        public static readonly Color CoralPink         = new Color32(0xFF, 0x6F, 0x7A, 0xFF); // #FF6F7A Coral
+        public static readonly Color CoralOrange       = new Color32(0xFF, 0x9B, 0x3D, 0xFF); // #FF9B3D Coral, clownfish
+        public static readonly Color KelpGreen         = new Color32(0x2F, 0x8F, 0x4E, 0xFF); // #2F8F4E Kelp
+        public static readonly Color FishSilver        = new Color32(0xC8, 0xD8, 0xE4, 0xFF); // #C8D8E4 Schooling fish
+        public static readonly Color ShowroomTile      = new Color32(0xE9, 0xEB, 0xEE, 0xFF); // #E9EBEE Polished showroom floor
+        public static readonly Color ShowroomTrim      = new Color32(0x2B, 0x2F, 0x36, 0xFF); // #2B2F36 Showroom trim, glass mullions
+        public static readonly Color DealerRed         = new Color32(0xD7, 0x26, 0x2E, 0xFF); // #D7262E Dealership banners
+        public static readonly Color DealerBlue        = new Color32(0x1F, 0x5F, 0xD1, 0xFF); // #1F5FD1 Dealership polos, balloons
+        public static readonly Color ShirtWhite        = new Color32(0xF2, 0xF2, 0xEE, 0xFF); // #F2F2EE Salesman shirts, togas
+        public static readonly Color SlacksDark        = new Color32(0x23, 0x26, 0x2E, 0xFF); // #23262E Trousers
+        public static readonly Color ClubConcrete      = new Color32(0x4A, 0x47, 0x44, 0xFF); // #4A4744 Basement concrete
+        public static readonly Color ClubBulb          = new Color32(0xFF, 0xB3, 0x4D, 0xFF); // #FFB34D Bare bulbs
+        public static readonly Color ClubHaze          = new Color32(0x4E, 0x42, 0x38, 0xFF); // #4E4238 Cigarette-smoke haze
+        public static readonly Color ClubHoodie        = new Color32(0x3D, 0x4A, 0x3A, 0xFF); // #3D4A3A Crowd hoodies
+        public static readonly Color ColosseumStone    = new Color32(0xC9, 0xB4, 0x8E, 0xFF); // #C9B48E Travertine
+        public static readonly Color ColosseumShade    = new Color32(0x8E, 0x7A, 0x5C, 0xFF); // #8E7A5C Shaded stone
+        public static readonly Color ColosseumSand     = new Color32(0xD8, 0xC0, 0x8C, 0xFF); // #D8C08C Arena sand
+        public static readonly Color ImperialPurple    = new Color32(0x6B, 0x2C, 0x8F, 0xFF); // #6B2C8F Emperor's box
+        public static readonly Color ColosseumSkyZenith  = new Color32(0x4C, 0x86, 0xC8, 0xFF); // #4C86C8 Roman noon
+        public static readonly Color ColosseumSkyHorizon = new Color32(0xF2, 0xD8, 0xA8, 0xFF); // #F2D8A8 Sun-bleached horizon
+        public static readonly Color IndoorFogAqua     = new Color32(0x0E, 0x4A, 0x6E, 0xFF); // #0E4A6E Aquarium haze
+        public static readonly Color IndoorFogShowroom = new Color32(0xC8, 0xCE, 0xD6, 0xFF); // #C8CED6 Showroom haze
+        public static readonly Color CoachRemote       = new Color32(0x2A, 0x2D, 0x33, 0xFF); // #2A2D33 RC transmitter body
+        public static readonly Color CoachRig          = new Color32(0x16, 0x18, 0x1C, 0xFF); // #16181C Motion-capture suit
 
         public static Color WithAlpha(Color color, float alpha)
         {

@@ -195,6 +195,27 @@ namespace IronFauna.Brawl
                     case BrawlStageId.WrestlingRing:
                         line = "LIVE FROM THE SQUARED CIRCLE — RING THE BELL!";
                         break;
+                    case BrawlStageId.MainStreet:
+                        line = "STREET FIGHT ON MAIN STREET — CLEAR THE ROAD!";
+                        break;
+                    case BrawlStageId.ConstructionSite:
+                        line = "HARD HAT ZONE — DEMOLITION STARTS NOW!";
+                        break;
+                    case BrawlStageId.SkyscraperRooftop:
+                        line = "THREE HUNDRED METRES UP — DON'T LOOK DOWN!";
+                        break;
+                    case BrawlStageId.Aquarium:
+                        line = "THE SHARKS ARE WATCHING — MAKE A SPLASH!";
+                        break;
+                    case BrawlStageId.CarDealership:
+                        line = "THE SALES TEAM IS FURIOUS — EVERYTHING MUST GO!";
+                        break;
+                    case BrawlStageId.FightClub:
+                        line = "FIRST RULE OF THE BASEMENT — NO MERCY!";
+                        break;
+                    case BrawlStageId.RomanColosseum:
+                        line = "ARE YOU NOT ENTERTAINED? FIGHT FOR THE EMPEROR!";
+                        break;
                     default:
                         line = "8 MECHS ENTER BASALT MESA — TEAR THEM APART!";
                         break;

@@ -18,7 +18,11 @@ namespace IronFauna.Menu
 
         private MechClamshellBuilder _smith;
         private Transform _hammerArm;
+        private Transform _hammerFore;
         private Transform _offArm;
+        private Transform _offFore;
+        private Transform _heldPartRoot;
+        private MeshRenderer _heldPartGlow;
         private Transform _torso;
         private Transform _head;
         private Vector3 _anvilHitWorld;
@@ -33,6 +37,8 @@ namespace IronFauna.Menu
         private float _slamTimer;
         private Color _slamColor;
         private bool _slamImpactDone;
+        private float _recoilT = -1f;
+        private float _recoilAmp;
 
         public static ForgeSmithStage Build()
         {
@@ -152,13 +158,14 @@ namespace IronFauna.Menu
             _hammerArm = _smith.rightArmRoot;
             _offArm = _smith.leftArmRoot;
 
-            // Mount a heavy steel forging hammer in the Blacksmith Robot's right hand!
+            // Mount a heavy steel forging hammer in the RIGHT hand AND steel forging tongs gripping a real glowing-hot Mech Armor Part in the LEFT hand!
             if (_smith.armRigs != null)
             {
                 foreach (var arm in _smith.armRigs)
                 {
                     if (arm.side > 0 && arm.fore != null)
                     {
+                        _hammerFore = arm.fore;
                         var hammer = new GameObject("ForgeHammer").transform;
                         hammer.SetParent(arm.fore, false);
                         hammer.localPosition = (arm.tip - arm.elbow) + new Vector3(0f, -0.05f, 0.12f);
@@ -166,7 +173,35 @@ namespace IronFauna.Menu
                         Box(hammer, "Handle", new Vector3(0f, 0f, 0.42f), new Vector3(0.09f, 0.09f, 1.05f), IronFaunaPalette.CopperCoil);
                         Box(hammer, "Head", new Vector3(0f, 0f, 0.96f), new Vector3(0.32f, 0.48f, 0.34f), IronFaunaPalette.DarkIron);
                         Box(hammer, "HotFace", new Vector3(0f, -0.24f, 0.96f), new Vector3(0.28f, 0.05f, 0.30f), IronFaunaPalette.OrangeJointCore, true);
-                        break;
+                    }
+                    else if (arm.side < 0 && arm.fore != null)
+                    {
+                        _offFore = arm.fore;
+                        var tongs = new GameObject("ForgeTongs").transform;
+                        tongs.SetParent(arm.fore, false);
+                        tongs.localPosition = (arm.tip - arm.elbow) + new Vector3(0f, -0.04f, 0.08f);
+                        tongs.localRotation = Quaternion.Euler(8f, -22f, 0f);
+
+                        // Heavy blacksmith iron tongs gripping the workpiece
+                        Box(tongs, "TongGripL", new Vector3(-0.04f, 0f, 0.32f), new Vector3(0.04f, 0.05f, 0.72f), IronFaunaPalette.SteelDark);
+                        Box(tongs, "TongGripR", new Vector3(0.04f, 0f, 0.32f), new Vector3(0.04f, 0.05f, 0.72f), IronFaunaPalette.SteelDark);
+                        Box(tongs, "TongRivet", new Vector3(0f, 0f, 0.56f), new Vector3(0.11f, 0.07f, 0.08f), IronFaunaPalette.CopperCoil);
+                        Box(tongs, "TongJawL", new Vector3(-0.08f, 0f, 0.72f), new Vector3(0.04f, 0.06f, 0.28f), IronFaunaPalette.GunmetalFrame);
+                        Box(tongs, "TongJawR", new Vector3(0.08f, 0f, 0.72f), new Vector3(0.04f, 0.06f, 0.28f), IronFaunaPalette.GunmetalFrame);
+
+                        // Real 3D glowing-hot Mech Armor Part clamped in the tongs!
+                        _heldPartRoot = new GameObject("HeldArmorPart").transform;
+                        _heldPartRoot.SetParent(tongs, false);
+                        _heldPartRoot.localPosition = new Vector3(0f, 0f, 0.92f);
+                        _heldPartRoot.localRotation = Quaternion.Euler(14f, 25f, 8f);
+
+                        // Sculpted beveled mech helmet / breastplate chassis piece glowing red-hot from the furnace!
+                        var shell = Box(_heldPartRoot, "HotArmorPlate", Vector3.zero, new Vector3(0.56f, 0.22f, 0.48f), IronFaunaPalette.OrangeJointCore, true);
+                        _heldPartGlow = shell.GetComponent<MeshRenderer>();
+                        Box(_heldPartRoot, "ArmorRidgeL", new Vector3(-0.22f, 0.12f, 0.02f), new Vector3(0.12f, 0.09f, 0.42f), IronFaunaPalette.DarkIron);
+                        Box(_heldPartRoot, "ArmorRidgeR", new Vector3(0.22f, 0.12f, 0.02f), new Vector3(0.12f, 0.09f, 0.42f), IronFaunaPalette.DarkIron);
+                        Box(_heldPartRoot, "ArmorBrow", new Vector3(0f, 0.13f, -0.16f), new Vector3(0.46f, 0.08f, 0.14f), IronFaunaPalette.SteelDark);
+                        Box(_heldPartRoot, "ArmorVent", new Vector3(0f, 0.12f, 0.14f), new Vector3(0.32f, 0.06f, 0.08f), IronFaunaPalette.FoundryMolten, true);
                     }
                 }
             }
@@ -270,7 +305,10 @@ namespace IronFauna.Menu
                     if (!_slamImpactDone)
                     {
                         _slamImpactDone = true;
+                        _recoilT = 0.001f;
+                        _recoilAmp = 30f;
                         ClamshellPartVfx.SpawnWeldBurst(_anvilHitWorld, _slamColor, 85);
+                        if (_heldPartGlow != null) _heldPartGlow.sharedMaterial = IronFaunaMaterials.Get(_slamColor, true, true);
                         BoxingSfx.Impact(0.95f);
                     }
                     float r = (u - 0.62f) / 0.38f;
@@ -299,6 +337,8 @@ namespace IronFauna.Menu
                     if (!_hitFiredThisCycle)
                     {
                         _hitFiredThisCycle = true;
+                        _recoilT = 0.001f;
+                        _recoilAmp = 18f;
                         ClamshellPartVfx.SpawnWeldBurst(_anvilHitWorld, IronFaunaPalette.OrangeJointCore, 28);
                     }
                     float r = (_swingPhase - 0.70f) / 0.30f;
@@ -307,10 +347,27 @@ namespace IronFauna.Menu
                 }
             }
 
-            if (_hammerArm != null) _hammerArm.localRotation = Quaternion.Euler(armPitch, -10f, -8f);
-            if (_offArm != null) _offArm.localRotation = Quaternion.Euler(-38f + Mathf.Sin(t * 2f) * 3f, 18f, 12f);
-            if (_torso != null) _torso.localRotation = Quaternion.Euler(torsoPitch, 0f, 0f);
-            if (_head != null) _head.localRotation = Quaternion.Euler(14f, -8f + Mathf.Sin(t * 0.8f) * 5f, 0f);
+            // Spring-damped kinetic recoil kick on the right hammer arm & elbow upon steel-on-anvil impact!
+            float recoilKick = 0f;
+            float forearmRecoil = 0f;
+            if (_recoilT > 0f)
+            {
+                _recoilT += dt;
+                float decay = Mathf.Exp(-_recoilT * 8.5f);
+                // Immediate upward bounce off the anvil followed by 2 rapid damped mechanical vibrations
+                recoilKick = -Mathf.Sin(_recoilT * 36f) * decay * _recoilAmp;
+                forearmRecoil = -Mathf.Sin(_recoilT * 44f) * decay * (_recoilAmp * 1.35f);
+                if (_recoilT > 0.55f) _recoilT = -1f;
+            }
+
+            if (_hammerArm != null) _hammerArm.localRotation = Quaternion.Euler(armPitch + recoilKick, -10f, -8f + recoilKick * 0.25f);
+            if (_hammerFore != null) _hammerFore.localRotation = Quaternion.Euler(forearmRecoil, 0f, 0f);
+            // Left arm positions the tongs & glowing armor part directly over the anvil, jolting slightly on strike
+            if (_offArm != null) _offArm.localRotation = Quaternion.Euler(-34f + recoilKick * 0.22f + Mathf.Sin(t * 1.4f) * 2.5f, 24f, 16f);
+            if (_offFore != null) _offFore.localRotation = Quaternion.Euler(-22f + Mathf.Sin(t * 0.9f) * 4f, -14f, 0f);
+            if (_heldPartRoot != null) _heldPartRoot.localRotation = Quaternion.Euler(14f + recoilKick * 0.35f, 25f + Mathf.Sin(t * 0.85f) * 14f, 8f);
+            if (_torso != null) _torso.localRotation = Quaternion.Euler(torsoPitch + recoilKick * 0.18f, 0f, 0f);
+            if (_head != null) _head.localRotation = Quaternion.Euler(14f + recoilKick * 0.12f, -8f + Mathf.Sin(t * 0.8f) * 5f, 0f);
 
             ApplyCamera(t);
         }

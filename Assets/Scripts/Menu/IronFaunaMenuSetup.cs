@@ -43,6 +43,8 @@ namespace IronFauna.Menu
         {
             BrawlStageId.WrestlingRing, BrawlStageId.BasaltMesa, BrawlStageId.ScrapyardColosseum, BrawlStageId.FoundryCrucible, BrawlStageId.GlacierTrench,
             BrawlStageId.OrbitalDish, BrawlStageId.NeoMetroCity, BrawlStageId.RedwoodForest,
+            BrawlStageId.MainStreet, BrawlStageId.ConstructionSite, BrawlStageId.SkyscraperRooftop, BrawlStageId.Aquarium,
+            BrawlStageId.CarDealership, BrawlStageId.FightClub, BrawlStageId.RomanColosseum,
         };
 
         private static readonly string[] CoopActLabels =
@@ -78,6 +80,13 @@ namespace IronFauna.Menu
                 case BrawlStageId.NeoMetroCity: return "NEON STREETS AT NIGHT. SMASH THROUGH BUILDINGS AND PARKED CARS.";
                 case BrawlStageId.WrestlingRing: return "A REAL WRESTLING RING IN THE COLOSSEUM. HIT THE ROPES (ROPE REBOUND) AND TAKE IT OUTSIDE.";
                 case BrawlStageId.RedwoodForest: return "GIANT REDWOODS - KNOCK ONE DOWN AND WATCH IT FALL ON SOMEONE.";
+                case BrawlStageId.MainStreet: return "A DOWNTOWN AVENUE AT DUSK. PARKED CARS, LAMP POSTS AND BUS SHELTERS TO SMASH.";
+                case BrawlStageId.ConstructionSite: return "A HALF-BUILT TOWER, A SWINGING CRANE LOAD AND STACKS OF STEEL. HARD HATS OPTIONAL.";
+                case BrawlStageId.SkyscraperRooftop: return "THE HELIPAD ON TOP OF A SKYSCRAPER, 320 M ABOVE THE CITY LIGHTS.";
+                case BrawlStageId.Aquarium: return "THE GRAND TANK HALL. SHARKS AND A WHALE SHARK CIRCLE BEHIND THE GLASS.";
+                case BrawlStageId.CarDealership: return "A SHOWROOM FLOOR RINGED BY FURIOUS SALES STAFF. EVERY CAR IS FOR SALE - OR SCRAP.";
+                case BrawlStageId.FightClub: return "AN ILLEGAL BASEMENT FIGHT CLUB. SWINGING BULBS, SMOKE AND A CROWD ON THE CRATES.";
+                case BrawlStageId.RomanColosseum: return "THE SANDS OF ROME BEFORE THE EMPEROR. THE CROWD WANTS BLOOD.";
                 default: return "A WIND-SWEPT BASALT PLATEAU WITH ROCK SPIRES. THE CLASSIC ARENA.";
             }
         }
@@ -358,10 +367,10 @@ namespace IronFauna.Menu
             var tiles = MenuUI.NewRect(mapRow, "Tiles");
             MenuUI.Place(tiles, Vector2.zero, new Vector2(0.56f, 1f), Vector2.zero, new Vector2(-8f, 0f));
             var grid = tiles.gameObject.AddComponent<GridLayoutGroup>();
-            grid.cellSize = new Vector2(150f, 98f);
-            grid.spacing = new Vector2(8f, 8f);
+            grid.cellSize = new Vector2(124f, 94f);   // 15 stages: 5 x 3
+            grid.spacing = new Vector2(6f, 6f);
             grid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
-            grid.constraintCount = 4;
+            grid.constraintCount = 5;
             _bMap = new OptionGroup();
             for (int i = 0; i < MapOrder.Length; i++)
             {

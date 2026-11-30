@@ -21,7 +21,7 @@ namespace IronFauna.Brawl
     ///  - Set dressing and ambient particles: basalt columns, ice spires, ferns, tyre stacks, gantries, traffic
     ///    lights; dust, embers, snow, rain, leaves, sparkles; a few point lights where something glows.
     /// </summary>
-    public static class BrawlStageLook
+    public static partial class BrawlStageLook
     {
         private enum Fx { Dust, Embers, Sparkle, Snow, Rain, Leaves }
         private enum SkyKind { Day, Smoke, Space, Sunset, Overcast, Night, Mist }
@@ -39,6 +39,7 @@ namespace IronFauna.Brawl
         private static Look Get(BrawlStageId stage)
         {
             if (stage == BrawlStageId.WrestlingRing) stage = BrawlStageId.ScrapyardColosseum;   // ring sits inside the colosseum
+            if (BrawlTerrain.IsVenue(stage)) return VenueLook(stage);
             switch (stage)
             {
                 case BrawlStageId.FoundryCrucible:
@@ -141,7 +142,8 @@ namespace IronFauna.Brawl
             // landmark silhouette heights per column (fraction of height above the horizon)
             var skyline = new float[W];
             var lit = new bool[W];
-            switch (stage)
+            if (BrawlTerrain.IsVenue(stage)) VenuePreviewSkyline(stage, skyline, lit, rng, W);
+            else switch (stage)
             {
                 case BrawlStageId.BasaltMesa:      // flat-topped buttes
                     for (int k = 0; k < 4; k++)
@@ -237,7 +239,7 @@ namespace IronFauna.Brawl
                         {
                             c = L(far, look.horizon, 0.15f);
                             if (lit[x] && ((y / 5) % 2 == 0) && rng.NextDouble() < 0.6)
-                                c = stage == BrawlStageId.NeoMetroCity ? P.CityWindow : P.HazardYellow;
+                                c = stage == BrawlStageId.NeoMetroCity ? P.CityWindow : BrawlTerrain.IsVenue(stage) ? VenuePreviewLit(stage) : P.HazardYellow;
                             if (stage == BrawlStageId.FoundryCrucible) c = L(c, P.FoundryMolten, Mathf.Clamp01(1f - (v - horizon) / 0.08f) * 0.45f);
                         }
                     }
@@ -305,7 +307,7 @@ namespace IronFauna.Brawl
             Vector3[] nm = ground.normals;
             var rng = new System.Random(seed);
             float ox = (float)rng.NextDouble() * 200f, oz = (float)rng.NextDouble() * 200f;
-            bool glow = stage == BrawlStageId.FoundryCrucible || stage == BrawlStageId.OrbitalDish;
+            bool glow = stage == BrawlStageId.FoundryCrucible || stage == BrawlStageId.OrbitalDish || VenueGlow(stage);
 
             var albedo = new Color32[GroundRes * GroundRes];
             Color32[] emission = glow ? new Color32[GroundRes * GroundRes] : null;
@@ -413,6 +415,7 @@ namespace IronFauna.Brawl
         private static void Sample(BrawlStageId stage, float nx, float nz, float x, float z, float h, float slope, float r,
                                    out Color col, out float smooth, out Color emit)
         {
+            if (BrawlTerrain.IsVenue(stage)) { VenueSample(stage, nx, nz, x, z, h, slope, r, out col, out smooth, out emit); return; }
             emit = P.StageBlack;
             float grain = Hash(Mathf.FloorToInt(x * 13.5f), Mathf.FloorToInt(z * 13.5f));
             switch (stage)
@@ -600,6 +603,7 @@ namespace IronFauna.Brawl
 
         private static float DetailHeight(BrawlStageId stage, float u, float v)
         {
+            if (BrawlTerrain.IsVenue(stage)) return VenueDetailHeight(stage, u, v);
             switch (stage)
             {
                 case BrawlStageId.FoundryCrucible:
@@ -719,7 +723,7 @@ namespace IronFauna.Brawl
                 case BrawlStageId.RedwoodForest: CurrentDustColor = P.ForestLitter; break;
                 case BrawlStageId.ScrapyardColosseum:
                 case BrawlStageId.WrestlingRing: CurrentDustColor = P.ScrapyardSand; break;
-                default: CurrentDustColor = P.MesaDust; break;
+                default: CurrentDustColor = BrawlTerrain.IsVenue(stage) ? VenueDust(stage) : P.MesaDust; break;
             }
             var look = Get(stage);
             Quaternion sunRot = Quaternion.Euler(look.sunPitch, look.sunYaw, 0f);
@@ -752,8 +756,9 @@ namespace IronFauna.Brawl
             RenderSettings.ambientGroundColor = look.ambGround;
             RenderSettings.ambientIntensity = 1f;
             RenderSettings.fog = true;
-            RenderSettings.fogMode = FogMode.Linear;
+            RenderSettings.fogMode = FogMode.ExponentialSquared;   // owner 2026-11-29: "add fog" (thicker, softer falloff)
             RenderSettings.fogColor = look.fog;
+            RenderSettings.fogDensity = FogDensity(look);
             RenderSettings.fogStartDistance = look.fogStart;
             RenderSettings.fogEndDistance = look.fogEnd;
 
@@ -926,7 +931,8 @@ namespace IronFauna.Brawl
             var look = Get(stage);
             var root = new GameObject("StageDressing").transform;
             root.SetParent(arena, false);
-            switch (stage)
+            if (BrawlTerrain.IsVenue(stage)) DressVenue(root, stage, top, radius, rng);
+            else switch (stage)
             {
                 case BrawlStageId.FoundryCrucible:
                     Floor(root, top - 26f, Emissive(P.FoundryMolten, 1.6f, P.FoundrySeam));
@@ -979,6 +985,7 @@ namespace IronFauna.Brawl
                     break;
             }
             Particles(root, look.fx, top);
+            Atmosphere(root, stage, look, top);
         }
 
         // ------------------------------------------------------------------ materials

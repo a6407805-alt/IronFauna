@@ -34,7 +34,11 @@ namespace IronFauna.Pilots
         // Ringside coach (the pilot standing at the corner in the title-screen pit) and their crew tag
         public string clan = "";        // team / clan tag shown as <TAG> on the party card and coach nameplate (max 6)
         public int coachSuit;           // IronFaunaPalette.CoachSuits index
-        public int coachSkin;           // 0 or 1 (CoachSkin / CoachSkinDark)
+        public int coachSkin;           // IronFaunaPalette.CoachSkins index
+        public int coachHat;            // IronFaunaPalette.CoachHatNames index
+        public int coachEyewear;        // IronFaunaPalette.CoachEyewearNames index
+        public int coachGear;           // IronFaunaPalette.CoachGearNames index
+        public int coachAccent;         // IronFaunaPalette.CoachAccents index
         public int betsWon, betsLost;   // pit wager record
 
         public string ClanTag => string.IsNullOrWhiteSpace(clan) ? "" : clan.Trim().ToUpperInvariant();

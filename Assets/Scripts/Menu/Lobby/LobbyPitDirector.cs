@@ -289,7 +289,13 @@ namespace IronFauna.Menu.Lobby
         private string RosterKey()
         {
             var sb = new System.Text.StringBuilder();
-            foreach (var m in _party.Members) sb.Append(m.id).Append(':').Append(m.name).Append(':').Append(m.clan).Append(':').Append(m.coachSuit).Append(m.coachSkin).Append(m.isHost ? 'H' : '-').Append('|');
+            foreach (var m in _party.Members)
+            {
+                var p = m.pilot ?? (m.local ? PilotStore.GaragePilot : null);
+                sb.Append(m.id).Append(':').Append(m.name).Append(':').Append(m.clan).Append(':').Append(m.coachSuit).Append(m.coachSkin);
+                if (p != null) sb.Append(p.coachHat).Append(p.coachEyewear).Append(p.coachGear).Append(p.coachAccent);
+                sb.Append(m.isHost ? 'H' : '-').Append('|');
+            }
             return sb.ToString();
         }
 
@@ -486,8 +492,13 @@ namespace IronFauna.Menu.Lobby
             for (int i = 0; i < _party.Members.Count && i < PartySession.MaxMembers; i++)
             {
                 var m = _party.Members[i];
+                var p = m.pilot ?? (m.local ? PilotStore.GaragePilot : null);
+                int hat = p != null ? p.coachHat : 0;
+                int eye = p != null ? p.coachEyewear : 0;
+                int gear = p != null ? p.coachGear : 0;
+                int acc = p != null ? p.coachAccent : 0;
                 LobbyPitArena.CoachSpot(i, out Vector3 pos, out float yaw, out _);
-                var coach = RingsideCoach.Create(transform, pos, yaw, m.coachSuit, m.coachSkin, IronFaunaPalette.CornerColor(i));
+                var coach = RingsideCoach.Create(transform, pos, yaw, m.coachSuit, m.coachSkin, IronFaunaPalette.CornerColor(i), hat, eye, gear, acc);
                 coach.memberId = m.id;
                 coach.Plate.viewer = Arena.CameraDirector != null ? Arena.CameraDirector.cam : null;
                 coach.Plate.SetIdentity(m.name, m.clan, m.isHost, IronFaunaPalette.CornerColor(i));
