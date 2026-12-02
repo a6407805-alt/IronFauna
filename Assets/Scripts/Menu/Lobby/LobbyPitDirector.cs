@@ -500,7 +500,9 @@ namespace IronFauna.Menu.Lobby
                 int gear = p != null ? p.coachGear : 0;
                 int acc = p != null ? p.coachAccent : 0;
                 LobbyPitArena.CoachSpot(i, out Vector3 pos, out float yaw, out _);
-                var coach = RingsideCoach.Create(transform, pos, yaw, m.coachSuit, m.coachSkin, IronFaunaPalette.CornerColor(i), hat, eye, gear, acc);
+                var coach = p != null
+                    ? RingsideCoach.Create(transform, pos, yaw, p, IronFaunaPalette.CornerColor(i))   // dressed from the coach shop
+                    : RingsideCoach.Create(transform, pos, yaw, m.coachSuit, m.coachSkin, IronFaunaPalette.CornerColor(i), hat, eye, gear, acc);
                 coach.memberId = m.id;
                 coach.Plate.viewer = Arena.CameraDirector != null ? Arena.CameraDirector.cam : null;
                 coach.Plate.SetIdentity(m.name, m.clan, m.isHost, IronFaunaPalette.CornerColor(i));

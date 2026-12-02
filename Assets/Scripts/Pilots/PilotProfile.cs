@@ -38,6 +38,9 @@ namespace IronFauna.Pilots
         public bool durabilityInitialized;                                // distinguishes old JSON saves (0-filled) from real wear
         public List<PartInstance> partInventory = new List<PartInstance>(); // procedurally rolled Common-Legendary parts
         public string[] equippedPartIds = new string[MechLoadout.SlotCount]; // optional PartInstance UID per slot
+        // Underground Factions (Black Market Rep + Pledged Allegiance)
+        public int[] factionRep = new int[BlackMarketFactions.FactionCount];
+        public int activeFaction;
         // Dojo Special Moves & player-ordered Scroll Wheel list
         public List<string> unlockedMoves = new List<string>();
         public List<string> specialMoveOrder = new List<string>();
@@ -49,6 +52,9 @@ namespace IronFauna.Pilots
         public int coachEyewear;        // IronFaunaPalette.CoachEyewearNames index
         public int coachGear;           // IronFaunaPalette.CoachGearNames index
         public int coachAccent;         // IronFaunaPalette.CoachAccents index
+        // Coach shop (CoachWardrobe): owned item ids and the id worn in each CoachSlot
+        public List<string> coachOwned = new List<string>();
+        public string[] coachWear = new string[CoachWardrobe.SlotCount];
         public int betsWon, betsLost;   // pit wager record
 
         public string ClanTag => string.IsNullOrWhiteSpace(clan) ? "" : clan.Trim().ToUpperInvariant();
@@ -121,6 +127,8 @@ namespace IronFauna.Pilots
             unlockedComponents = new List<string>();
             unlockedMoves = new List<string>();
             specialMoveOrder = new List<string>();
+            factionRep = new int[BlackMarketFactions.FactionCount];
+            activeFaction = 0;
             partInventory = new List<PartInstance>();
             equippedPartIds = new string[MechLoadout.SlotCount];
             loadout = MechLoadout.CreateWireframeStarter();
@@ -153,6 +161,8 @@ namespace IronFauna.Pilots
                 unlockedComponents = new List<string>();
                 unlockedMoves = new List<string>();
                 specialMoveOrder = new List<string>();
+                factionRep = new int[BlackMarketFactions.FactionCount];
+                activeFaction = 0;
                 partInventory = new List<PartInstance>();
                 equippedPartIds = new string[MechLoadout.SlotCount];
                 loadout = MechLoadout.CreateWireframeStarter();
@@ -202,6 +212,13 @@ namespace IronFauna.Pilots
             }
             specialMoveOrder = cleanedOrder;
             if (chips == null) chips = new List<string>();
+            if (factionRep == null || factionRep.Length != BlackMarketFactions.FactionCount)
+            {
+                var fr = new int[BlackMarketFactions.FactionCount];
+                if (factionRep != null) Array.Copy(factionRep, fr, Mathf.Min(factionRep.Length, fr.Length));
+                factionRep = fr;
+            }
+            activeFaction = Mathf.Clamp(activeFaction, 0, BlackMarketFactions.FactionCount - 1);
             if (disabledChips == null) disabledChips = new List<string>();
             if (tournamentMods == null) tournamentMods = new List<string>();
             if (unlockedComponents == null) unlockedComponents = new List<string>();
@@ -445,7 +462,7 @@ namespace IronFauna.Pilots
             if (IsComponentUnlocked(p, slot, set)) { reason = "OWNED"; return true; }
             if (!LeagueProgression.MeetsLeagueForPart(p, slot, set))
             {
-                reason = LeagueProgression.LeagueGateLabel(slot, set);
+                reason = LeagueProgression.LeagueGateLabel(p, slot, set);
                 return false;
             }
             int cost = ComponentCost(slot, set);
@@ -541,8 +558,17 @@ namespace IronFauna.Pilots
 
         public static bool BuyChip(PilotProfile p, PilotChip c)
         {
-            if (c == null || p.chips.Contains(c.id) || p.scrap < c.cost || p.Level < c.minLevel) return false;
-            p.scrap -= c.cost;
+            return BuyChipWithPrice(p, c, c != null ? c.cost : 0);
+        }
+
+        public static bool BuyChipWithPrice(PilotProfile p, PilotChip c, int finalPrice)
+        {
+            if (p == null || c == null) return false;
+            p.EnsureSize();
+            if (p.chips.Contains(c.id) || p.Level < c.minLevel) return false;
+            int cost = Mathf.Max(0, finalPrice);
+            if (p.scrap < cost) return false;
+            p.scrap -= cost;
             p.chips.Add(c.id);
             PilotStore.Save();
             return true;
@@ -668,6 +694,7 @@ namespace IronFauna.Pilots
                 if (hyper) r.ghost.hyperArmor = true;
                 if (noParry) r.ghost.disableBlockAndParry = true;
             }
+            CoachWardrobe.ApplyToFighter(p, r);   // coach clothing & accessories add their own bonuses
         }
 
         /// <summary>
@@ -686,6 +713,10 @@ namespace IronFauna.Pilots
             p.knockouts += kos;
             // Apply real battle wear to armor parts (nothing is free, including repairs!)
             MechConditionManager.ApplyMatchWear(p, won ? 14f : 24f);
+            // Earn Black Market Reputation with pledged underground faction!
+            var faction = (UndergroundFaction)Mathf.Clamp(p.activeFaction, 0, BlackMarketFactions.FactionCount - 1);
+            int repGain = (won ? 35 : 15) + kos * 10;
+            BlackMarketFactions.AddReputation(p, faction, repGain, out bool repRankedUp);
             // Rotate the Black Market stock after every played round!
             BlackMarketManager.OnRoundPlayed();
             // Roll a salvaged loot part from your unlocked League rarity pool on victory or KO!
@@ -696,7 +727,8 @@ namespace IronFauna.Pilots
                 p.AddInventoryPart(drop, equipImmediately: false);
                 lootNote = $"  //  LOOT: [{ClamshellCatalog.RarityLabel(drop.rarity)}] {ClamshellCatalog.PartName(drop.slot, drop.set).ToUpperInvariant()}";
             }
-            string line = $"{p.name}: +{pay} SCRAP{lootNote}";
+            string facTag = BlackMarketFactions.Get(faction).shortTag;
+            string line = $"{p.name}: +{pay} SCRAP · +{repGain} {facTag} REP{(repRankedUp ? " (RANK UP!)" : "")}{lootNote}";
             if (p.Level > before) line += $"  //  LEVEL {p.Level}!";
             PilotStore.Save();
             return line;

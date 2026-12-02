@@ -310,6 +310,40 @@ namespace IronFauna.Core
         public static readonly Color CoachRemote       = new Color32(0x2A, 0x2D, 0x33, 0xFF); // #2A2D33 RC transmitter body
         public static readonly Color CoachRig          = new Color32(0x16, 0x18, 0x1C, 0xFF); // #16181C Motion-capture suit
 
+        // ---- Coach wardrobe (owner 2026-12-01: coach shop with tiered clothes and accessories) ----
+        public static readonly Color WardrobeBlack     = new Color32(0x17, 0x18, 0x1B, 0xFF); // #17181B Black fabric / leather
+        public static readonly Color WardrobeCharcoal  = new Color32(0x33, 0x36, 0x3C, 0xFF); // #33363C Charcoal cotton
+        public static readonly Color WardrobeWhite     = new Color32(0xEC, 0xEB, 0xE6, 0xFF); // #ECEBE6 Off-white cotton, sneaker uppers
+        public static readonly Color WardrobeCream     = new Color32(0xD9, 0xCF, 0xB8, 0xFF); // #D9CFB8 Canvas, tape wraps
+        public static readonly Color WardrobeKhaki     = new Color32(0x8A, 0x7E, 0x5E, 0xFF); // #8A7E5E Cargo khaki
+        public static readonly Color WardrobeOlive     = new Color32(0x4C, 0x55, 0x36, 0xFF); // #4C5536 Bomber olive
+        public static readonly Color WardrobeDenim     = new Color32(0x2C, 0x45, 0x6E, 0xFF); // #2C456E Raw denim
+        public static readonly Color WardrobeLeather    = new Color32(0x1E, 0x1B, 0x1A, 0xFF); // #1E1B1A Black leather
+        public static readonly Color WardrobeTan       = new Color32(0x8A, 0x5A, 0x34, 0xFF); // #8A5A34 Tan leather, work boots
+        public static readonly Color WardrobeSatin     = new Color32(0x8E, 0x12, 0x1E, 0xFF); // #8E121E Champion's robe satin
+        public static readonly Color WardrobeLining    = new Color32(0xE0, 0x6A, 0x14, 0xFF); // #E06A14 Bomber flight-orange lining
+        public static readonly Color WardrobeHiVis     = new Color32(0xC9, 0xD8, 0x20, 0xFF); // #C9D820 Hi-vis lime
+        public static readonly Color WardrobeReflect   = new Color32(0xB9, 0xC2, 0xCC, 0xFF); // #B9C2CC Retro-reflective tape
+        public static readonly Color WardrobeRubber    = new Color32(0x22, 0x22, 0x24, 0xFF); // #222224 Soles
+        public static readonly Color WardrobeChrome    = new Color32(0xC4, 0xCC, 0xD6, 0xFF); // #C4CCD6 Polished chrome
+        public static readonly Color WardrobeLens      = new Color32(0x10, 0x14, 0x1A, 0xFF); // #10141A Dark mirrored lens
+        public static readonly Color WardrobeClearLens = new Color32(0x9C, 0xB4, 0xC4, 0xFF); // #9CB4C4 Safety-glass lens
+        public static readonly Color WardrobeCopper    = new Color32(0x9A, 0x5A, 0x2E, 0xFF); // #9A5A2E Goggle rims
+        public static readonly Color WardrobeRuby      = new Color32(0xE0, 0x1E, 0x3C, 0xFF); // #E01E3C Title-belt gems
+        public static readonly Color EyeWhite          = new Color32(0xEE, 0xEA, 0xE4, 0xFF); // #EEEAE4 Sclera
+        public static readonly Color EyeIris           = new Color32(0x5B, 0x3E, 0x28, 0xFF); // #5B3E28 Brown iris
+        public static readonly Color EyePupil          = new Color32(0x0B, 0x09, 0x08, 0xFF); // #0B0908 Pupil
+        public static readonly Color[] CoachHair =
+        {
+            new Color32(0x4A, 0x32, 0x22, 0xFF), // Fair -> brown
+            new Color32(0x2A, 0x1E, 0x16, 0xFF), // Tan -> dark brown
+            new Color32(0x1A, 0x14, 0x10, 0xFF), // Bronze -> near black
+            new Color32(0x12, 0x0F, 0x0D, 0xFF), // Deep -> black
+            new Color32(0x30, 0x34, 0x3A, 0xFF), // Chrome cyborg -> machined cap
+        };
+        /// <summary>Wardrobe tiers: STANDARD grey, PRO blue, ELITE purple, LEGENDARY gold.</summary>
+        public static Color WardrobeTier(int tier) => tier <= 0 ? RarityCommon : tier == 1 ? RarityRare : tier == 2 ? RarityEpic : RarityLegendary;
+
         public static Color WithAlpha(Color color, float alpha)
         {
             color.a = alpha;

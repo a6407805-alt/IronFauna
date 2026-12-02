@@ -888,7 +888,7 @@ namespace IronFauna.Menu
             }
             else if (!IronFauna.Pilots.PilotUpgrades.MeetsLevelForComponent(pilot, slot, set))
             {
-                string gate = LeagueProgression.LeagueGateLabel(slot, set);
+                string gate = LeagueProgression.LeagueGateLabel(pilot, slot, set);
                 _saveStatus.text = $"LOCKED — {gate} TO UNLOCK THIS ARMOR TIER!";
             }
             else
@@ -1050,12 +1050,12 @@ namespace IronFauna.Menu
             bool owned = IronFauna.Pilots.PilotUpgrades.IsComponentUnlocked(pilot, slot, set);
             int reqLv = IronFauna.Pilots.PilotUpgrades.ComponentRequiredLevel(slot, set);
             string rTag = ClamshellCatalog.RarityLabel(slot, set);
-            string gateTag = owned ? "" : (IronFauna.Pilots.PilotUpgrades.MeetsLevelForComponent(pilot, slot, set) ? "" : $"  [{LeagueProgression.LeagueGateLabel(slot, set)}]");
+            string gateTag = owned ? "" : (IronFauna.Pilots.PilotUpgrades.MeetsLevelForComponent(pilot, slot, set) ? "" : $"  [{LeagueProgression.LeagueGateLabel(pilot, slot, set)}]");
             _selectedTitle.text = $"[{rTag}] {ClamshellCatalog.PartName(slot, set).ToUpperInvariant()}{gateTag}";
             _selectedTitle.color = ClamshellCatalog.RarityColor(slot, set);
             if (_selectedAttrs != null)
             {
-                string priceTag = owned ? "OWNED" : $"{IronFauna.Pilots.PilotUpgrades.ComponentCost(slot, set)} SCRAP" + (string.IsNullOrEmpty(gateTag) ? "" : $" · {LeagueProgression.LeagueGateLabel(slot, set)}");
+                string priceTag = owned ? "OWNED" : $"{IronFauna.Pilots.PilotUpgrades.ComponentCost(slot, set)} SCRAP" + (string.IsNullOrEmpty(gateTag) ? "" : $" · {LeagueProgression.LeagueGateLabel(pilot, slot, set)}");
                 _selectedAttrs.text = ClamshellCatalog.StatSummary(slot, set, MechLoadout.SlotMultiplicity(slot)) + $"  ({priceTag})";
             }
             _selectedPerk.text = ClamshellCatalog.UniqueTrait(set) + "\n" + ClamshellCatalog.Perk(set);

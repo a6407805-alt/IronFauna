@@ -1,12 +1,12 @@
 using UnityEngine;
-using IronFauna.Clamshell;
 using IronFauna.Core;
+using IronFauna.Pilots;
 
 namespace IronFauna.Menu.Lobby
 {
     /// <summary>
-    /// A squad member's coach standing ringside in the pit: a simple code-built crew figure (jumpsuit in the pilot's
-    /// COACH SUIT colour, headset, telemetry tablet) with procedural poses blended on the fly:
+    /// A squad member's coach standing ringside in the pit: a sculpted figure from <see cref="CoachFigure"/> dressed in the
+    /// pilot's coach-shop wardrobe (<see cref="CoachWardrobe"/>), carrying a telemetry tablet, with procedural poses blended on the fly:
     /// idle breathing, checking the tablet, leaning on the ropes / railing, cheering heavy hits, hands-on-head when
     /// their robot goes down, clapping. Carries a <see cref="CoachWorldSpaceBillboard"/> nameplate.
     /// </summary>
@@ -28,27 +28,42 @@ namespace IronFauna.Menu.Lobby
 
         // current blended angles
         private Vector3 _aSpine, _aHead, _aShL, _aShR;
-        private float _aElL, _aElR, _hop, _tabletOn;
+        private float _aElL, _aElR, _hop, _tabletOn, _tabletUse;
 
+        /// <summary>Legacy look options (remote squad members without a wardrobe, old call sites).</summary>
         public static RingsideCoach Create(Transform parent, Vector3 pos, float yaw, int suit, int skin, Color corner,
             int hat = 0, int eyewear = 0, int gear = 0, int accent = 0, bool withPlate = true)
+            => Create(parent, pos, yaw, CoachWardrobe.Legacy(suit, skin, hat, eyewear, gear, accent), corner, withPlate);
+
+        /// <summary>A pilot's coach dressed in their coach-shop wardrobe (optionally trying one item on).</summary>
+        public static RingsideCoach Create(Transform parent, Vector3 pos, float yaw, PilotProfile pilot, Color corner, bool withPlate = true, CoachItem tryOn = null)
+            => Create(parent, pos, yaw, pilot != null ? CoachWardrobe.Resolve(pilot, tryOn) : CoachWardrobe.Default(0, 0, 0), corner, withPlate);
+
+        public static RingsideCoach Create(Transform parent, Vector3 pos, float yaw, CoachOutfit outfit, Color corner, bool withPlate = true)
         {
             var go = new GameObject("RingsideCoach");
             go.transform.SetParent(parent, false);
             go.transform.localPosition = pos;
             go.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
             var c = go.AddComponent<RingsideCoach>();
-            c.Build(suit, skin, hat, eyewear, gear, accent);
+            c.Build(outfit);
             if (withPlate) c.Plate = CoachWorldSpaceBillboard.Create(go.transform, corner);
             return c;
         }
 
         /// <summary>Rebuilds the Coach's 3D appearance in-place (for live Coach Studio & Trade Desk updates).</summary>
-        public void RebuildLook(int suit, int skin, int hat, int eyewear, int gear, int accent)
+        public void RebuildLook(int suit, int skin, int hat, int eyewear, int gear, int accent) => RebuildLook(CoachWardrobe.Legacy(suit, skin, hat, eyewear, gear, accent));
+
+        public void RebuildLook(PilotProfile pilot, CoachItem tryOn = null) => RebuildLook(pilot != null ? CoachWardrobe.Resolve(pilot, tryOn) : CoachWardrobe.Default(0, 0, 0));
+
+        public void RebuildLook(CoachOutfit outfit)
         {
             if (_hips != null) Destroy(_hips.gameObject);
-            Build(suit, skin, hat, eyewear, gear, accent);
+            Build(outfit);
         }
+
+        /// <summary>The outfit currently worn (tier colour for podiums, stats readouts).</summary>
+        public CoachOutfit Outfit { get; private set; }
 
         /// <summary>The resting pose between reactions.</summary>
         public void SetBaseMood(Mood m) => _baseMood = m;
@@ -62,169 +77,16 @@ namespace IronFauna.Menu.Lobby
         }
 
         // ------------------------------------------------------------------ figure
-        private void Build(int suit, int skin, int hat, int eyewear, int gear, int accent)
+        private void Build(CoachOutfit outfit)
         {
-            _seed = Random.Range(0f, 100f);
-            Color suitCol = IronFaunaPalette.CoachSuits[Mathf.Abs(suit) % IronFaunaPalette.CoachSuits.Length];
-            Color suitDark = IronFaunaPalette.Lerp(suitCol, IronFaunaPalette.SteelBlack, 0.45f);
-            Color skinCol = IronFaunaPalette.CoachSkins[Mathf.Abs(skin) % IronFaunaPalette.CoachSkins.Length];
-            Color accentCol = IronFaunaPalette.CoachAccents[Mathf.Abs(accent) % IronFaunaPalette.CoachAccents.Length];
-            int hatStyle = Mathf.Abs(hat) % IronFaunaPalette.CoachHatNames.Length;
-            int eyeStyle = Mathf.Abs(eyewear) % IronFaunaPalette.CoachEyewearNames.Length;
-            int gearStyle = Mathf.Abs(gear) % IronFaunaPalette.CoachGearNames.Length;
-
+            if (_seed == 0f) _seed = Random.Range(1f, 100f);
+            Outfit = outfit;
             _hipsY = 0.96f;
-            _hips = Joint(transform, "Hips", new Vector3(0f, _hipsY, 0f));
-            Limb(_hips, "Pelvis", new Vector3(0f, 0f, 0f), new Vector3(0.34f, 0.16f, 0.22f), suitDark, PrimitiveType.Cube);
-            Limb(_hips, "Belt", new Vector3(0f, 0.06f, 0f), new Vector3(0.36f, 0.06f, 0.24f), IronFaunaPalette.CoachBoots, PrimitiveType.Cube);
-            Limb(_hips, "BeltBuckle", new Vector3(0f, 0.06f, 0.125f), new Vector3(0.08f, 0.05f, 0.02f), accentCol, PrimitiveType.Cube);
-
-            _spine = Joint(_hips, "Spine", new Vector3(0f, 0.06f, 0f));
-            Limb(_spine, "Torso", new Vector3(0f, 0.27f, 0f), new Vector3(0.38f, 0.27f, 0.24f), suitCol, PrimitiveType.Capsule);
-
-            // Outerwear / Gear customization
-            if (gearStyle == 0) // Pit Vest
-            {
-                Limb(_spine, "Vest", new Vector3(0f, 0.34f, 0.04f), new Vector3(0.41f, 0.27f, 0.21f), suitDark, PrimitiveType.Cube);
-                Limb(_spine, "Patch", new Vector3(0.11f, 0.42f, 0.15f), new Vector3(0.09f, 0.05f, 0.015f), accentCol, PrimitiveType.Cube);
-            }
-            else if (gearStyle == 1) // Armored Shoulders
-            {
-                Limb(_spine, "ChestPlate", new Vector3(0f, 0.36f, 0.06f), new Vector3(0.40f, 0.24f, 0.20f), IronFaunaPalette.GunmetalFrame, PrimitiveType.Cube);
-                Limb(_spine, "PauldronL", new Vector3(-0.27f, 0.49f, 0f), new Vector3(0.17f, 0.13f, 0.19f), accentCol, PrimitiveType.Cube);
-                Limb(_spine, "PauldronR", new Vector3(0.27f, 0.49f, 0f), new Vector3(0.17f, 0.13f, 0.19f), accentCol, PrimitiveType.Cube);
-            }
-            else if (gearStyle == 2) // Tech Pack
-            {
-                Limb(_spine, "Vest", new Vector3(0f, 0.34f, 0.02f), new Vector3(0.39f, 0.26f, 0.20f), suitDark, PrimitiveType.Cube);
-                Limb(_spine, "Backpack", new Vector3(0f, 0.34f, -0.17f), new Vector3(0.30f, 0.34f, 0.14f), IronFaunaPalette.DarkIron, PrimitiveType.Cube);
-                var core = Limb(_spine, "PackCore", new Vector3(0f, 0.38f, -0.25f), new Vector3(0.10f, 0.12f, 0.03f), accentCol, PrimitiveType.Cube);
-                core.GetComponent<MeshRenderer>().sharedMaterial = IronFaunaMaterials.Get(accentCol, true, true);
-                Limb(_spine, "PackAnt", new Vector3(0.11f, 0.62f, -0.17f), new Vector3(0.02f, 0.32f, 0.02f), IronFaunaPalette.SteelBare, PrimitiveType.Cube);
-            }
-            else if (gearStyle == 3) // Safety Harness
-            {
-                Limb(_spine, "StrapL", new Vector3(-0.11f, 0.34f, 0.01f), new Vector3(0.06f, 0.38f, 0.26f), accentCol, PrimitiveType.Cube);
-                Limb(_spine, "StrapR", new Vector3(0.11f, 0.34f, 0.01f), new Vector3(0.06f, 0.38f, 0.26f), accentCol, PrimitiveType.Cube);
-                Limb(_spine, "CrossStrap", new Vector3(0f, 0.28f, 0.01f), new Vector3(0.41f, 0.06f, 0.26f), accentCol, PrimitiveType.Cube);
-            }
-            else // Heavy Trench Collar
-            {
-                Limb(_spine, "CoatTorso", new Vector3(0f, 0.32f, 0.01f), new Vector3(0.43f, 0.34f, 0.26f), suitDark, PrimitiveType.Cube);
-                Limb(_spine, "HighCollar", new Vector3(0f, 0.56f, -0.02f), new Vector3(0.32f, 0.12f, 0.24f), suitCol, PrimitiveType.Cube);
-                Limb(_spine, "CollarTrim", new Vector3(0f, 0.57f, 0.11f), new Vector3(0.24f, 0.04f, 0.02f), accentCol, PrimitiveType.Cube);
-            }
-
-            _head = Joint(_spine, "Neck", new Vector3(0f, 0.58f, 0f));
-            Limb(_head, "Neck", new Vector3(0f, 0.04f, 0f), new Vector3(0.1f, 0.06f, 0.1f), skinCol, PrimitiveType.Cylinder);
-            Limb(_head, "Head", new Vector3(0f, 0.17f, 0.01f), new Vector3(0.2f, 0.24f, 0.22f), skinCol, PrimitiveType.Sphere);
-
-            // Headgear / Hat customization
-            if (hatStyle == 0) // Pit Baseball Cap
-            {
-                Limb(_head, "Cap", new Vector3(0f, 0.25f, 0f), new Vector3(0.215f, 0.10f, 0.23f), suitDark, PrimitiveType.Sphere);
-                Limb(_head, "Brim", new Vector3(0f, 0.245f, 0.12f), new Vector3(0.18f, 0.02f, 0.11f), accentCol, PrimitiveType.Cube);
-            }
-            else if (hatStyle == 1) // Welding Mask (pushed up on brow or visor face)
-            {
-                Limb(_head, "WeldShell", new Vector3(0f, 0.20f, 0.05f), new Vector3(0.25f, 0.24f, 0.20f), IronFaunaPalette.DarkIron, PrimitiveType.Cube);
-                var slit = Limb(_head, "WeldSlit", new Vector3(0f, 0.21f, 0.155f), new Vector3(0.16f, 0.05f, 0.02f), accentCol, PrimitiveType.Cube);
-                slit.GetComponent<MeshRenderer>().sharedMaterial = IronFaunaMaterials.Get(accentCol, true, true);
-            }
-            else if (hatStyle == 2) // Knit Beanie
-            {
-                Limb(_head, "Beanie", new Vector3(0f, 0.27f, -0.01f), new Vector3(0.22f, 0.14f, 0.23f), accentCol, PrimitiveType.Sphere);
-                Limb(_head, "BeanieRim", new Vector3(0f, 0.235f, 0.01f), new Vector3(0.225f, 0.05f, 0.235f), suitDark, PrimitiveType.Cylinder);
-            }
-            else if (hatStyle == 3) // Cyber Visor Helm
-            {
-                Limb(_head, "CyberHelm", new Vector3(0f, 0.21f, 0f), new Vector3(0.24f, 0.25f, 0.25f), IronFaunaPalette.GunmetalFrame, PrimitiveType.Sphere);
-                var band = Limb(_head, "CyberBand", new Vector3(0f, 0.20f, 0.10f), new Vector3(0.22f, 0.07f, 0.08f), accentCol, PrimitiveType.Cube);
-                band.GetComponent<MeshRenderer>().sharedMaterial = IronFaunaMaterials.Get(accentCol, true, true);
-            }
-            else if (hatStyle == 4) // Industrial Hard Hat
-            {
-                Limb(_head, "HardHatDome", new Vector3(0f, 0.26f, 0f), new Vector3(0.24f, 0.13f, 0.25f), accentCol, PrimitiveType.Sphere);
-                Limb(_head, "HardHatRidge", new Vector3(0f, 0.31f, 0f), new Vector3(0.05f, 0.06f, 0.23f), accentCol, PrimitiveType.Cube);
-                Limb(_head, "HardHatBrim", new Vector3(0f, 0.235f, 0.03f), new Vector3(0.26f, 0.025f, 0.29f), accentCol, PrimitiveType.Cylinder);
-            }
-            // Headset always stays on (fits arena coach vibe!)
-            Limb(_head, "Headset", new Vector3(0f, 0.18f, 0f), new Vector3(0.24f, 0.06f, 0.06f), IronFaunaPalette.CoachBoots, PrimitiveType.Cube);
-            Limb(_head, "MicBoom", new Vector3(0.09f, 0.12f, 0.09f), new Vector3(0.015f, 0.015f, 0.12f), IronFaunaPalette.CoachBoots, PrimitiveType.Cube);
-
-            // Eyewear customization
-            if (eyeStyle == 1) // Aviator Shades
-            {
-                Limb(_head, "Shades", new Vector3(0f, 0.19f, 0.115f), new Vector3(0.17f, 0.048f, 0.03f), IronFaunaPalette.SteelBlack, PrimitiveType.Cube);
-            }
-            else if (eyeStyle == 2) // Glowing Cyber Eye
-            {
-                Limb(_head, "EyeHousing", new Vector3(0.045f, 0.19f, 0.11f), new Vector3(0.06f, 0.06f, 0.03f), IronFaunaPalette.DarkIron, PrimitiveType.Cube);
-                var eye = Limb(_head, "CyberPupil", new Vector3(0.045f, 0.19f, 0.128f), new Vector3(0.035f, 0.035f, 0.015f), accentCol, PrimitiveType.Sphere);
-                eye.GetComponent<MeshRenderer>().sharedMaterial = IronFaunaMaterials.Get(accentCol, true, true);
-            }
-            else if (eyeStyle == 3) // Welding Goggles
-            {
-                Limb(_head, "GoggleL", new Vector3(-0.045f, 0.195f, 0.11f), new Vector3(0.065f, 0.065f, 0.045f), IronFaunaPalette.CopperCoil, PrimitiveType.Cylinder);
-                Limb(_head, "GoggleR", new Vector3(0.045f, 0.195f, 0.11f), new Vector3(0.065f, 0.065f, 0.045f), IronFaunaPalette.CopperCoil, PrimitiveType.Cylinder);
-                var lL = Limb(_head, "LensL", new Vector3(-0.045f, 0.195f, 0.132f), new Vector3(0.045f, 0.045f, 0.015f), accentCol, PrimitiveType.Sphere);
-                var lR = Limb(_head, "LensR", new Vector3(0.045f, 0.195f, 0.132f), new Vector3(0.045f, 0.045f, 0.015f), accentCol, PrimitiveType.Sphere);
-                lL.GetComponent<MeshRenderer>().sharedMaterial = IronFaunaMaterials.Get(accentCol, true, true);
-                lR.GetComponent<MeshRenderer>().sharedMaterial = IronFaunaMaterials.Get(accentCol, true, true);
-            }
-            else if (eyeStyle == 4) // Wide AR Visor
-            {
-                var visor = Limb(_head, "ARVisor", new Vector3(0f, 0.19f, 0.115f), new Vector3(0.19f, 0.06f, 0.04f), accentCol, PrimitiveType.Cube);
-                visor.GetComponent<MeshRenderer>().sharedMaterial = IronFaunaMaterials.Get(accentCol, true, true);
-            }
-
-            _shL = Joint(_spine, "ShoulderL", new Vector3(-0.23f, 0.48f, 0f));
-            Limb(_shL, "UpperArm", new Vector3(0f, -0.15f, 0f), new Vector3(0.1f, 0.15f, 0.1f), suitCol, PrimitiveType.Capsule);
-            _elL = Joint(_shL, "ElbowL", new Vector3(0f, -0.3f, 0f));
-            Limb(_elL, "Forearm", new Vector3(0f, -0.13f, 0f), new Vector3(0.085f, 0.13f, 0.085f), suitCol, PrimitiveType.Capsule);
-            Limb(_elL, "Glove", new Vector3(0f, -0.29f, 0f), new Vector3(0.09f, 0.09f, 0.09f), IronFaunaPalette.CoachBoots, PrimitiveType.Sphere);
-            _shR = Joint(_spine, "ShoulderR", new Vector3(0.23f, 0.48f, 0f));
-            Limb(_shR, "UpperArm", new Vector3(0f, -0.15f, 0f), new Vector3(0.1f, 0.15f, 0.1f), suitCol, PrimitiveType.Capsule);
-            _elR = Joint(_shR, "ElbowR", new Vector3(0f, -0.3f, 0f));
-            Limb(_elR, "Forearm", new Vector3(0f, -0.13f, 0f), new Vector3(0.085f, 0.13f, 0.085f), suitCol, PrimitiveType.Capsule);
-            Limb(_elR, "Glove", new Vector3(0f, -0.29f, 0f), new Vector3(0.09f, 0.09f, 0.09f), IronFaunaPalette.CoachBoots, PrimitiveType.Sphere);
-
-            // telemetry tablet in the left hand
-            _tablet = Joint(_elL, "Tablet", new Vector3(0.02f, -0.3f, 0.06f));
-            Limb(_tablet, "Body", Vector3.zero, new Vector3(0.24f, 0.012f, 0.17f), IronFaunaPalette.SteelBlack, PrimitiveType.Cube);
-            var screen = Limb(_tablet, "Screen", new Vector3(0f, 0.008f, 0f), new Vector3(0.21f, 0.004f, 0.14f), IronFaunaPalette.CoachTablet, PrimitiveType.Cube);
-            screen.GetComponent<MeshRenderer>().sharedMaterial = IronFaunaMaterials.Get(IronFaunaPalette.CoachTablet, true, true);
-
-            _thL = Joint(_hips, "HipL", new Vector3(-0.1f, -0.04f, 0f));
-            Limb(_thL, "Thigh", new Vector3(0f, -0.22f, 0f), new Vector3(0.14f, 0.22f, 0.14f), suitCol, PrimitiveType.Capsule);
-            _knL = Joint(_thL, "KneeL", new Vector3(0f, -0.44f, 0f));
-            Limb(_knL, "Shin", new Vector3(0f, -0.21f, 0f), new Vector3(0.115f, 0.21f, 0.115f), suitCol, PrimitiveType.Capsule);
-            Limb(_knL, "Boot", new Vector3(0f, -0.44f, 0.05f), new Vector3(0.12f, 0.09f, 0.26f), IronFaunaPalette.CoachBoots, PrimitiveType.Cube);
-            _thR = Joint(_hips, "HipR", new Vector3(0.1f, -0.04f, 0f));
-            Limb(_thR, "Thigh", new Vector3(0f, -0.22f, 0f), new Vector3(0.14f, 0.22f, 0.14f), suitCol, PrimitiveType.Capsule);
-            _knR = Joint(_thR, "KneeR", new Vector3(0f, -0.44f, 0f));
-            Limb(_knR, "Shin", new Vector3(0f, -0.21f, 0f), new Vector3(0.115f, 0.21f, 0.115f), suitCol, PrimitiveType.Capsule);
-            Limb(_knR, "Boot", new Vector3(0f, -0.44f, 0.05f), new Vector3(0.12f, 0.09f, 0.26f), IronFaunaPalette.CoachBoots, PrimitiveType.Cube);
-        }
-
-        private static Transform Joint(Transform parent, string name, Vector3 pos)
-        {
-            var t = new GameObject(name).transform;
-            t.SetParent(parent, false);
-            t.localPosition = pos;
-            return t;
-        }
-
-        private static GameObject Limb(Transform parent, string name, Vector3 pos, Vector3 scale, Color col, PrimitiveType shape)
-        {
-            var go = GameObject.CreatePrimitive(shape);
-            go.name = name;
-            Destroy(go.GetComponent<Collider>());
-            go.transform.SetParent(parent, false);
-            go.transform.localPosition = pos;
-            go.transform.localScale = shape == PrimitiveType.Capsule ? new Vector3(scale.x, scale.y, scale.z) : scale;
-            go.GetComponent<MeshRenderer>().sharedMaterial = IronFaunaMaterials.GetTerrain(col);
-            return go;
+            var rig = CoachFigure.Build(transform, outfit);
+            _hips = rig.hips; _spine = rig.spine; _head = rig.neck;
+            _shL = rig.shL; _elL = rig.elL; _shR = rig.shR; _elR = rig.elR;
+            _thL = rig.thL; _knL = rig.knL; _thR = rig.thR; _knR = rig.knR;
+            _tablet = rig.tablet;
         }
 
         // ------------------------------------------------------------------ poses
@@ -377,7 +239,10 @@ namespace IronFauna.Menu.Lobby
             if (_tablet != null)
             {
                 bool hideTab = mood == Mood.Computer || mood == Mood.Showcase;
-                _tablet.localRotation = Quaternion.Euler(Mathf.Lerp(0f, 64f, mood == Mood.Tablet ? 1f : 0f), 0f, 0f);
+                // reading it: flat in the palm; otherwise carried upright along the forearm, gripped at the edge
+                _tabletUse = Mathf.MoveTowards(_tabletUse, mood == Mood.Tablet ? 1f : 0f, dt * 3.5f);
+                _tablet.localPosition = Vector3.Lerp(new Vector3(-0.034f, -0.335f, 0.02f), new Vector3(0.02f, -0.3f, 0.06f), _tabletUse);
+                _tablet.localRotation = Quaternion.Slerp(Quaternion.Euler(0f, 0f, 90f), Quaternion.Euler(64f, 0f, 0f), _tabletUse);
                 _tablet.localScale = hideTab ? Vector3.zero : Vector3.one * Mathf.Clamp01(_tabletOn + 0.0001f);
             }
         }

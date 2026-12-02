@@ -32,6 +32,9 @@ namespace IronFauna.Menu
         private Light _alleyFlickerLight;
         private Transform _dealerHead;
         private Transform _crateGlow;
+        private Transform _alleyPreviewPivot;
+        private Transform _alleyPreviewRing;
+        private Light _alleyPreviewLight;
 
         private RingsideCoach _tradeCoach;
         private Transform _routerBeacon;
@@ -40,6 +43,13 @@ namespace IronFauna.Menu
         private RingsideCoach _studioCoach;
         private Transform _studioTurntable;
         private float _studioSpinAngle;
+        private MeshRenderer _studioRing;
+        private Transform[] _studioBars;
+        private Light _studioRim;
+        private int _studioFocusSlot = -1;
+        private Vector3 _studioCamPos, _studioCamFocus;
+        private float _studioFov = 32f;
+        private bool _studioCamInit;
 
         private Camera _cam;
         private Mode _mode = Mode.None;
@@ -56,20 +66,27 @@ namespace IronFauna.Menu
             return h;
         }
 
-        public void SyncCoachAppearance(PilotProfile pilot)
+        public void SyncCoachAppearance(PilotProfile pilot) => SyncCoachAppearance(pilot, null);
+
+        /// <summary>Re-dresses the desk and studio coaches in the pilot's wardrobe; <paramref name="tryOn"/> previews one shop item.</summary>
+        public void SyncCoachAppearance(PilotProfile pilot, CoachItem tryOn)
         {
             if (pilot == null) return;
             if (_tradeCoach != null)
             {
-                _tradeCoach.RebuildLook(pilot.coachSuit, pilot.coachSkin, pilot.coachHat, pilot.coachEyewear, pilot.coachGear, pilot.coachAccent);
+                _tradeCoach.RebuildLook(pilot);
                 _tradeCoach.SetBaseMood(RingsideCoach.Mood.Computer);
             }
             if (_studioCoach != null)
             {
-                _studioCoach.RebuildLook(pilot.coachSuit, pilot.coachSkin, pilot.coachHat, pilot.coachEyewear, pilot.coachGear, pilot.coachAccent);
+                _studioCoach.RebuildLook(pilot, tryOn);
                 _studioCoach.SetBaseMood(RingsideCoach.Mood.Showcase);
+                TintStudio(_studioCoach.Outfit != null ? _studioCoach.Outfit.HighestTier : CoachTier.Standard);
             }
         }
+
+        /// <summary>Studio camera framing: -1 = full body, otherwise a <see cref="CoachSlot"/> (head, chest, hands, legs, feet).</summary>
+        public void FocusCoachSlot(int slot) => _studioFocusSlot = slot;
 
         private void BuildLockerRoom()
         {
@@ -186,8 +203,27 @@ namespace IronFauna.Menu
             Box(trunk, "CrateBase", new Vector3(0f, 0.45f, 0f), new Vector3(1.85f, 0.90f, 1.15f), IronFaunaPalette.DarkIron);
             Box(trunk, "CrateOpenLid", new Vector3(0f, 1.38f, 0.56f), new Vector3(1.85f, 0.95f, 0.10f), IronFaunaPalette.SteelDark, false, Quaternion.Euler(-22f, 0f, 0f));
             _crateGlow = Box(trunk, "StolenTechCore", new Vector3(0f, 0.94f, 0f), new Vector3(1.45f, 0.14f, 0.78f), IronFaunaPalette.ContrabandRed, true).transform;
-            Box(trunk, "StolenGoldPart", new Vector3(-0.35f, 1.06f, 0f), new Vector3(0.45f, 0.24f, 0.40f), IronFaunaPalette.RarityLegendary);
-            Box(trunk, "StolenVoidPart", new Vector3(0.38f, 1.08f, 0f), new Vector3(0.42f, 0.28f, 0.38f), IronFaunaPalette.VoidEnergy, true);
+            Box(trunk, "StolenGoldPart", new Vector3(-0.60f, 1.02f, 0f), new Vector3(0.32f, 0.18f, 0.30f), IronFaunaPalette.RarityLegendary);
+            Box(trunk, "StolenVoidPart", new Vector3(0.60f, 1.02f, 0f), new Vector3(0.32f, 0.18f, 0.30f), IronFaunaPalette.VoidEnergy, true);
+
+            // Live 3D Hardware Showcase Hologram Pedestal hovering above the open crate!
+            var ringGo = ClamshellParts.Spawn(trunk, "PreviewRing", ClamshellMeshFactory.Prism(0.56f, 0.04f, 24),
+                new Vector3(0f, 1.18f, 0f), Quaternion.identity, IronFaunaPalette.ContrabandRed, true, true);
+            _alleyPreviewRing = ringGo.transform;
+
+            _alleyPreviewPivot = new GameObject("AlleyPreviewPivot").transform;
+            _alleyPreviewPivot.SetParent(trunk, false);
+            _alleyPreviewPivot.localPosition = new Vector3(0f, 1.78f, -0.05f);
+
+            _alleyPreviewLight = new GameObject("PreviewPointLight").AddComponent<Light>();
+            _alleyPreviewLight.transform.SetParent(trunk, false);
+            _alleyPreviewLight.transform.localPosition = new Vector3(-0.3f, 2.0f, -0.8f);
+            _alleyPreviewLight.type = LightType.Point;
+            _alleyPreviewLight.color = IronFaunaPalette.ContrabandRed;
+            _alleyPreviewLight.range = 8f;
+            _alleyPreviewLight.intensity = 14f;
+
+            ShowAlleyUpgradePreview("overclock", IronFaunaPalette.OrangeJointCore);
 
             // Shady Back-Alley Dealer NPC ("Rust-Eye" Giddy) standing behind the open crate!
             var dealer = new GameObject("RustEyeDealer").transform;
@@ -305,10 +341,7 @@ namespace IronFauna.Menu
 
             // YOUR customized Coach sitting in the chair typing on the computer!
             var p = PilotStore.GaragePilot;
-            _tradeCoach = RingsideCoach.Create(root, new Vector3(1.12f, 0f, 0.14f), 0f,
-                p != null ? p.coachSuit : 0, p != null ? p.coachSkin : 0, IronFaunaPalette.CornerBlue,
-                p != null ? p.coachHat : 0, p != null ? p.coachEyewear : 0, p != null ? p.coachGear : 0, p != null ? p.coachAccent : 0,
-                withPlate: false);
+            _tradeCoach = RingsideCoach.Create(root, new Vector3(1.12f, 0f, 0.14f), 0f, p, IronFaunaPalette.CornerBlue, false);
             _tradeCoach.SetBaseMood(RingsideCoach.Mood.Computer);
 
             // Lighting: glowing cyan screen bounce + warm overhead desk lamp
@@ -338,46 +371,122 @@ namespace IronFauna.Menu
             _coachRoot.transform.position = CoachOrigin;
             var root = _coachRoot.transform;
 
+            // photo studio: polished dark floor, seamless charcoal cyclorama, slatted acoustic wall with light bars
             var floor = Box(root, "StudioFloor", new Vector3(0f, -0.25f, 0f), new Vector3(20f, 0.5f, 20f), IronFaunaPalette.StudioFloor);
             floor.GetComponent<MeshRenderer>().sharedMaterial = IronFaunaMaterials.GetTerrain(IronFaunaPalette.StudioFloor);
-            var backWall = Box(root, "StudioWall", new Vector3(0f, 3.8f, 3.2f), new Vector3(18f, 7.6f, 0.5f), IronFaunaPalette.PitWall);
-            backWall.GetComponent<MeshRenderer>().sharedMaterial = IronFaunaMaterials.GetTerrain(IronFaunaPalette.PitWall);
-            Box(root, "StudioStripe", new Vector3(0f, 1.2f, 2.92f), new Vector3(18f, 0.16f, 0.04f), IronFaunaPalette.HazardYellow);
+            var backWall = Box(root, "StudioWall", new Vector3(0f, 3.8f, 3.2f), new Vector3(18f, 7.6f, 0.5f), IronFaunaPalette.StudioBackdrop);
+            backWall.GetComponent<MeshRenderer>().sharedMaterial = IronFaunaMaterials.GetTerrain(IronFaunaPalette.StudioBackdrop);
+            Box(root, "Cove", new Vector3(0f, 0.18f, 2.86f), new Vector3(18f, 0.36f, 0.36f), IronFaunaPalette.StudioBackdrop, false, Quaternion.Euler(45f, 0f, 0f));
+            for (int i = -9; i <= 9; i++)
+                Box(root, "Slat", new Vector3(i * 0.5f, 3.2f, 2.9f), new Vector3(0.18f, 5.2f, 0.08f), IronFaunaPalette.ShadowSlate);
+            _studioBars = new Transform[4];
+            float[] barX = { -1.15f, -0.2f, 2.1f, 3.05f };
+            for (int i = 0; i < barX.Length; i++)
+                _studioBars[i] = Box(root, "LightBar", new Vector3(barX[i], 2.6f, 2.8f), new Vector3(0.06f, 4.6f, 0.04f), IronFaunaPalette.CyanEnergy, true).transform;
+            Box(root, "StudioStripe", new Vector3(0f, 0.62f, 2.82f), new Vector3(18f, 0.05f, 0.03f), IronFaunaPalette.HazardYellow, true);
 
-            // Illuminated circular podium turntable on the right side for your live 3D Coach!
+            // overhead softbox (emissive panel) above the podium
+            Box(root, "Softbox", new Vector3(0.95f, 4.1f, 0.2f), new Vector3(1.8f, 0.06f, 1.2f), IronFaunaPalette.StudioKey, true);
+            Box(root, "SoftboxFrame", new Vector3(0.95f, 4.16f, 0.2f), new Vector3(1.9f, 0.08f, 1.3f), IronFaunaPalette.SteelBlack);
+
+            // podium turntable: gunmetal plinth, tier-coloured glowing ring, hazard trim
             _studioTurntable = new GameObject("CoachTurntable").transform;
             _studioTurntable.SetParent(root, false);
             _studioTurntable.localPosition = new Vector3(0.95f, 0f, 0.5f);
-            ClamshellParts.Spawn(_studioTurntable, "PodiumBase", ClamshellMeshFactory.Prism(1.15f, 0.16f, 24),
+            ClamshellParts.Spawn(_studioTurntable, "PodiumBase", ClamshellMeshFactory.Prism(1.15f, 0.16f, 48),
                 new Vector3(0f, 0.08f, 0f), Quaternion.identity, IronFaunaPalette.GunmetalFrame, false, true);
-            ClamshellParts.Spawn(_studioTurntable, "PodiumRing", ClamshellMeshFactory.Prism(1.22f, 0.05f, 24),
+            ClamshellParts.Spawn(_studioTurntable, "PodiumTop", ClamshellMeshFactory.Prism(1.05f, 0.02f, 48),
+                new Vector3(0f, 0.165f, 0f), Quaternion.identity, IronFaunaPalette.SteelBlack, false, true);
+            var ring = ClamshellParts.Spawn(_studioTurntable, "PodiumRing", ClamshellMeshFactory.Prism(1.22f, 0.05f, 48),
                 new Vector3(0f, 0.03f, 0f), Quaternion.identity, IronFaunaPalette.HazardYellow, true, true);
+            _studioRing = ring != null ? ring.GetComponent<MeshRenderer>() : null;
 
             var p = PilotStore.GaragePilot;
-            _studioCoach = RingsideCoach.Create(_studioTurntable, new Vector3(0f, 0.16f, 0f), 180f,
-                p != null ? p.coachSuit : 0, p != null ? p.coachSkin : 0, IronFaunaPalette.CornerBlue,
-                p != null ? p.coachHat : 0, p != null ? p.coachEyewear : 0, p != null ? p.coachGear : 0, p != null ? p.coachAccent : 0,
-                withPlate: false);
+            _studioCoach = RingsideCoach.Create(_studioTurntable, new Vector3(0f, 0.17f, 0f), 180f, p, IronFaunaPalette.CornerBlue, false);
             _studioCoach.SetBaseMood(RingsideCoach.Mood.Showcase);
 
-            // Crisp hero portrait lighting for Coach customization
+            // three-point portrait lighting: warm key spot, cool rim, soft top fill (URP: keep it to three)
             var key = new GameObject("CoachKey").AddComponent<Light>();
             key.transform.SetParent(root, false);
-            key.transform.localPosition = new Vector3(2.1f, 3.4f, -2.5f);
+            key.transform.localPosition = new Vector3(2.3f, 3.2f, -2.6f);
             key.transform.localRotation = Quaternion.LookRotation((new Vector3(0.95f, 1.1f, 0.5f) - key.transform.localPosition).normalized, Vector3.up);
             key.type = LightType.Spot;
             key.color = IronFaunaPalette.StudioKey;
-            key.spotAngle = 48f;
+            key.spotAngle = 44f;
+            key.innerSpotAngle = 20f;
             key.range = 16f;
-            key.intensity = 44f;
+            key.intensity = 40f;
+            key.shadows = LightShadows.Soft;
 
-            var rim = new GameObject("CoachRim").AddComponent<Light>();
-            rim.transform.SetParent(root, false);
-            rim.transform.localPosition = new Vector3(-0.6f, 2.6f, 2.2f);
-            rim.type = LightType.Point;
-            rim.color = IronFaunaPalette.CyanEnergy;
-            rim.range = 10f;
-            rim.intensity = 10f;
+            _studioRim = new GameObject("CoachRim").AddComponent<Light>();
+            _studioRim.transform.SetParent(root, false);
+            _studioRim.transform.localPosition = new Vector3(0.1f, 2.4f, 2.0f);
+            _studioRim.type = LightType.Point;
+            _studioRim.color = IronFaunaPalette.CyanEnergy;
+            _studioRim.range = 6f;
+            _studioRim.intensity = 9f;
+
+            var top = new GameObject("CoachTop").AddComponent<Light>();
+            top.transform.SetParent(root, false);
+            top.transform.localPosition = new Vector3(0.95f, 4.0f, 0.2f);
+            top.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            top.type = LightType.Spot;
+            top.color = IronFaunaPalette.StudioFill;
+            top.spotAngle = 70f;
+            top.innerSpotAngle = 40f;
+            top.range = 8f;
+            top.intensity = 14f;
+            TintStudio(_studioCoach.Outfit != null ? _studioCoach.Outfit.HighestTier : CoachTier.Standard);
+        }
+
+        /// <summary>The podium ring, light bars and rim light take the colour of the best tier worn.</summary>
+        private void TintStudio(CoachTier tier)
+        {
+            Color c = tier == CoachTier.Standard ? IronFaunaPalette.CyanEnergy : IronFaunaPalette.WardrobeTier((int)tier);
+            if (_studioRing != null) _studioRing.sharedMaterial = IronFaunaMaterials.Get(c, true, true);
+            if (_studioBars != null)
+                foreach (var b in _studioBars)
+                    if (b != null) b.GetComponent<MeshRenderer>().sharedMaterial = IronFaunaMaterials.Get(c, true, true);
+            if (_studioRim != null) _studioRim.color = c;
+        }
+
+        public void ShowAlleyUpgradePreview(string upgradeId, Color accentColor)
+        {
+            ClearAlleyPreview();
+            if (_alleyPreviewPivot == null) return;
+            MechUpgradeVisuals.BuildStandaloneUpgradeModel(_alleyPreviewPivot, upgradeId);
+            TintAlleyPreviewStage(accentColor);
+        }
+
+        public void ShowAlleyPartPreview(ClamshellSlot slot, ClamshellSetArchetype set, Color accentColor, bool contraband)
+        {
+            ClearAlleyPreview();
+            if (_alleyPreviewPivot == null) return;
+            MechUpgradeVisuals.BuildStandalonePartModel(_alleyPreviewPivot, slot, set, accentColor, contraband);
+            TintAlleyPreviewStage(accentColor);
+        }
+
+        public void TriggerAlleyDealFlash(Color accentColor)
+        {
+            if (_alleyPreviewPivot != null)
+                ClamshellPartVfx.SpawnWeldBurst(_alleyPreviewPivot.position, accentColor, 42);
+        }
+
+        private void ClearAlleyPreview()
+        {
+            if (_alleyPreviewPivot == null) return;
+            for (int i = _alleyPreviewPivot.childCount - 1; i >= 0; i--)
+                Destroy(_alleyPreviewPivot.GetChild(i).gameObject);
+        }
+
+        private void TintAlleyPreviewStage(Color accentColor)
+        {
+            if (_alleyPreviewLight != null) _alleyPreviewLight.color = accentColor;
+            if (_alleyPreviewRing != null)
+            {
+                var r = _alleyPreviewRing.GetComponent<MeshRenderer>();
+                if (r != null) r.sharedMaterial = IronFaunaMaterials.Get(accentColor, true, true);
+            }
         }
 
         public void EnterView(Mode mode, Camera cam)
@@ -451,6 +560,16 @@ namespace IronFauna.Menu
                 }
                 if (_dealerHead != null) _dealerHead.localRotation = Quaternion.Euler(4f, Mathf.Sin(t * 0.7f) * 14f, 0f);
                 if (_crateGlow != null) _crateGlow.localScale = new Vector3(1.45f, 0.12f + Mathf.Sin(t * 3.5f) * 0.03f, 0.78f);
+                if (_alleyPreviewPivot != null)
+                {
+                    _alleyPreviewPivot.localPosition = new Vector3(0f, 1.78f + Mathf.Sin(t * 2.4f) * 0.06f, -0.05f);
+                    _alleyPreviewPivot.localRotation = Quaternion.Euler(10f, t * 40f, 0f);
+                }
+                if (_alleyPreviewRing != null)
+                {
+                    float pulse = 0.94f + 0.08f * Mathf.Sin(t * 4.2f);
+                    _alleyPreviewRing.localScale = new Vector3(pulse, 1f, pulse);
+                }
             }
             else if (_mode == Mode.TradeDesk)
             {
@@ -469,8 +588,8 @@ namespace IronFauna.Menu
             {
                 if (_studioTurntable != null)
                 {
-                    _studioSpinAngle += Time.unscaledDeltaTime * 22f;
-                    _studioTurntable.localRotation = Quaternion.Euler(0f, Mathf.Sin(_studioSpinAngle * Mathf.Deg2Rad) * 42f, 0f);
+                    _studioSpinAngle += Time.unscaledDeltaTime * 18f;
+                    _studioTurntable.localRotation = Quaternion.Euler(0f, Mathf.Sin(_studioSpinAngle * Mathf.Deg2Rad) * 38f, 0f);
                 }
             }
             ApplyCamera(t);
@@ -488,8 +607,9 @@ namespace IronFauna.Menu
             }
             else if (_mode == Mode.BackAlley)
             {
-                Vector3 focus = AlleyOrigin + new Vector3(0.4f, 1.65f, 1.1f);
-                Vector3 pos = AlleyOrigin + new Vector3(0.8f + Mathf.Sin(t * 0.25f) * 0.2f, 2.15f, -5.8f);
+                // Frame "Rust-Eye" Giddy and the spinning 3D upgrade pedestal prominently on the open right half!
+                Vector3 focus = AlleyOrigin + new Vector3(1.15f, 1.68f, 0.55f);
+                Vector3 pos = AlleyOrigin + new Vector3(0.45f + Mathf.Sin(t * 0.22f) * 0.16f, 2.22f, -4.45f);
                 _cam.transform.position = pos;
                 _cam.transform.rotation = Quaternion.LookRotation(focus - pos, Vector3.up);
             }
@@ -503,11 +623,27 @@ namespace IronFauna.Menu
             }
             else if (_mode == Mode.CoachStudio)
             {
-                // Zoomed-out hero portrait framing so Coach has full headroom below top bar + full boots & turntable!
-                Vector3 focus = CoachOrigin + new Vector3(0.24f, 1.06f, 0.50f);
-                Vector3 pos = CoachOrigin + new Vector3(0.18f, 1.32f, -4.25f);
-                _cam.transform.position = pos;
-                _cam.transform.rotation = Quaternion.LookRotation(focus - pos, Vector3.up);
+                // full-body hero framing on the right half; shopping a slot pushes in on that part of the coach
+                float height = 1.06f, dist = 4.75f, fov = 32f;
+                switch (_studioFocusSlot)
+                {
+                    case (int)CoachSlot.Head: case (int)CoachSlot.Eyes: height = 1.64f; dist = 1.55f; fov = 30f; break;
+                    case (int)CoachSlot.Top: case (int)CoachSlot.Outer: case (int)CoachSlot.Gear: height = 1.28f; dist = 2.75f; break;
+                    case (int)CoachSlot.Hands: height = 0.98f; dist = 2.1f; break;
+                    case (int)CoachSlot.Legs: height = 0.62f; dist = 2.7f; break;
+                    case (int)CoachSlot.Feet: height = 0.22f; dist = 1.7f; fov = 30f; break;
+                }
+                float k = dist / 4.75f;
+                Vector3 focus = CoachOrigin + new Vector3(0.95f - 0.71f * k, height, 0.50f);
+                Vector3 pos = CoachOrigin + new Vector3(0.95f - 0.77f * k, height + 0.26f * k, 0.5f - dist);
+                if (!_studioCamInit || t <= 0f) { _studioCamPos = pos; _studioCamFocus = focus; _studioFov = fov; _studioCamInit = true; }
+                float e = 1f - Mathf.Exp(-6f * Time.unscaledDeltaTime);
+                _studioCamPos = Vector3.Lerp(_studioCamPos, pos, e);
+                _studioCamFocus = Vector3.Lerp(_studioCamFocus, focus, e);
+                _studioFov = Mathf.Lerp(_studioFov, fov, e);
+                _cam.transform.position = _studioCamPos;
+                _cam.transform.rotation = Quaternion.LookRotation(_studioCamFocus - _studioCamPos, Vector3.up);
+                _cam.fieldOfView = _studioFov;
             }
         }
 

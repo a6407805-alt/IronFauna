@@ -1,5 +1,7 @@
 using UnityEngine;
 using IronFauna.Boxing;
+using IronFauna.Menu.Lobby;
+using IronFauna.Pilots;
 using P = IronFauna.Core.IronFaunaPalette;
 
 namespace IronFauna.Brawl
@@ -13,7 +15,8 @@ namespace IronFauna.Brawl
     ///   Tier 2  Motion-capture rig (glowing markers, cables): shadowboxes the whole fight - punches, kicks, slips,
     ///           crouches and walks in place.
     /// Flinches when its robot is hit, cheers when the robot scores a knockout, slumps when the robot is KO'd.
-    /// Built from primitives in code by <see cref="Spawn"/>; nothing to wire in the Inspector.
+    /// The figure is the sculpted <see cref="CoachFigure"/> in the pilot's coach-shop outfit (bots get a tier-matched outfit);
+    /// booth and controllers are built in code by <see cref="Spawn"/>; nothing to wire in the Inspector.
     /// </summary>
     public sealed class FightCoach : MonoBehaviour
     {
@@ -23,7 +26,7 @@ namespace IronFauna.Brawl
         public MechRagdoll body;
         public Gear gear;
 
-        private Transform _root, _hips, _torso, _head, _armL, _armR, _foreL, _foreR, _legL, _legR, _device, _stickL, _stickR;
+        private Transform _root, _hips, _torso, _head, _headC, _armL, _armR, _foreL, _foreR, _legL, _legR, _kneeL, _kneeR, _device, _stickL, _stickR;
         private float _flinch, _cheer, _walkPhase, _lean;
         private Vector3 _restHips;
 
@@ -33,9 +36,18 @@ namespace IronFauna.Brawl
 
         public static Gear GearForBot(float skill, bool boss) => boss || skill >= 0.8f ? Gear.MotionCapture : skill >= 0.62f ? Gear.Headset : Gear.RemoteControl;
 
+        /// <summary>A bot coach's wardrobe: the tougher the bot, the better the gear (bosses wear legendary kit).</summary>
+        public static CoachOutfit OutfitForBot(string name, float skill, bool boss)
+        {
+            var tier = boss ? CoachTier.Legendary : skill >= 0.8f ? CoachTier.Elite : skill >= 0.62f ? CoachTier.Pro : CoachTier.Standard;
+            int seed = 17;
+            if (!string.IsNullOrEmpty(name)) foreach (char ch in name) seed = seed * 31 + ch;
+            return CoachWardrobe.BotOutfit(seed, tier);
+        }
+
         /// <summary>Builds the booth and the coach for one fighter, outside the wall at the fighter's spawn bearing.</summary>
         public static FightCoach Spawn(Transform arena, BrawlStageId stage, float islandRadius, float arenaTop, MechRagdoll body, MechBoxer ghost,
-                                       Gear gear, Color suit, Color accent, string label, float bearing)
+                                       Gear gear, Color suit, Color accent, string label, float bearing, CoachOutfit outfit = null)
         {
             float wall = BrawlTerrain.WallRadius(islandRadius);
             float r = wall + 1.9f;
@@ -88,7 +100,7 @@ namespace IronFauna.Brawl
             fc.ghost = ghost;
             fc.body = body;
             fc.gear = gear;
-            fc.Build(suit, accent);
+            fc.Build(outfit ?? CoachWardrobe.Default(0, 0, 0), accent);
             if (body != null) body.Hit += fc.OnBodyHit;
             return fc;
         }
@@ -143,90 +155,101 @@ namespace IronFauna.Brawl
             return t;
         }
 
-        private void Build(Color suit, Color accent)
+        private static GameObject Kit(Transform parent, string name, Mesh mesh, Material mat, Vector3 pos, Quaternion? rot = null)
         {
-            bool mocap = gear == Gear.MotionCapture;
-            Color cloth = mocap ? P.CoachRig : suit;
-            Color skin = P.CoachSkin;
-            _root = transform;
-            _hips = Joint(_root, "Hips", new Vector3(0f, 0.95f, 0f));
-            _restHips = _hips.localPosition;
-            VenueMotion.Piece(_hips, "Pelvis", PrimitiveType.Cube, Vector3.zero, new Vector3(0.36f, 0.2f, 0.22f), cloth);
-            _legL = Joint(_hips, "LegL", new Vector3(-0.11f, -0.05f, 0f));
-            _legR = Joint(_hips, "LegR", new Vector3(0.11f, -0.05f, 0f));
-            foreach (var leg in new[] { _legL, _legR })
-            {
-                VenueMotion.Piece(leg, "Thigh", PrimitiveType.Capsule, new Vector3(0f, -0.44f, 0f), new Vector3(0.15f, 0.44f, 0.15f), cloth);
-                VenueMotion.Piece(leg, "Boot", PrimitiveType.Cube, new Vector3(0f, -0.88f, 0.06f), new Vector3(0.14f, 0.1f, 0.28f), P.DarkIron);
-            }
-            _torso = Joint(_hips, "Torso", new Vector3(0f, 0.1f, 0f));
-            VenueMotion.Piece(_torso, "Chest", PrimitiveType.Capsule, new Vector3(0f, 0.3f, 0f), new Vector3(0.42f, 0.32f, 0.26f), cloth);
-            _head = Joint(_torso, "Head", new Vector3(0f, 0.72f, 0f));
-            VenueMotion.Piece(_head, "Face", PrimitiveType.Sphere, Vector3.zero, new Vector3(0.21f, 0.25f, 0.23f), skin);
-            VenueMotion.Piece(_head, "Hair", PrimitiveType.Sphere, new Vector3(0f, 0.05f, -0.02f), new Vector3(0.22f, 0.2f, 0.23f), P.DarkIron);
-            Transform armParent = _torso;
-            _armL = Joint(armParent, "ArmL", new Vector3(-0.25f, 0.5f, 0f));
-            _armR = Joint(armParent, "ArmR", new Vector3(0.25f, 0.5f, 0f));
-            _foreL = BuildArm(_armL, cloth, skin);
-            _foreR = BuildArm(_armR, cloth, skin);
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.transform.localRotation = rot ?? Quaternion.identity;
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            go.AddComponent<MeshRenderer>().sharedMaterial = mat;
+            return go;
+        }
 
+        private static Mesh RBox(Vector3 s, float b) => CoachMesh.Cached($"fc_box_{s.x:0.000}_{s.y:0.000}_{s.z:0.000}_{b:0.000}", () => CoachMesh.RoundBox(s, b));
+        private static Mesh Ball(float r) => CoachMesh.Cached($"fc_ball_{r:0.000}", () => CoachMesh.Ellipsoid(new Vector3(r, r, r), 8, 12));
+
+        private void Build(CoachOutfit outfit, Color accent)
+        {
+            _root = transform;
+            var rig = CoachFigure.Build(_root, outfit);
+            _hips = rig.hips;
+            _restHips = _hips.localPosition;
+            _torso = rig.spine;
+            _head = rig.neck;
+            _headC = rig.head;
+            _armL = rig.shL; _armR = rig.shR;
+            _foreL = rig.elL; _foreR = rig.elR;
+            _legL = rig.thL; _legR = rig.thR;
+            _kneeL = rig.knL; _kneeR = rig.knR;
+            if (rig.tablet != null) rig.tablet.gameObject.SetActive(false);                 // hands are on the controls
+            var board = rig.handR != null ? rig.handR.Find("Clipboard") : null;
+            if (board != null) board.gameObject.SetActive(false);
+
+            var dark = CoachMats.Get(CoachMats.Fab.Plastic, P.CoachRemote);
+            var steel = CoachMats.Get(CoachMats.Fab.Chrome, P.SteelBare);
+            var glow = CoachMats.Get(CoachMats.Fab.Glow, accent);
             switch (gear)
             {
                 case Gear.RemoteControl:
                 {
-                    // headphones and the radio transmitter held in both hands
-                    VenueMotion.Piece(_head, "Headband", PrimitiveType.Cube, new Vector3(0f, 0.12f, 0f), new Vector3(0.26f, 0.03f, 0.05f), P.DarkIron);
-                    foreach (var sx in new[] { -0.12f, 0.12f })
-                        VenueMotion.Piece(_head, "Cup", PrimitiveType.Cylinder, new Vector3(sx, 0f, 0f), new Vector3(0.09f, 0.025f, 0.09f), accent, false, Quaternion.Euler(0f, 0f, 90f));
-                    _device = Joint(_torso, "Transmitter", new Vector3(0f, 0.28f, 0.34f));
-                    VenueMotion.Piece(_device, "Box", PrimitiveType.Cube, Vector3.zero, new Vector3(0.3f, 0.18f, 0.06f), P.CoachRemote);
-                    VenueMotion.Piece(_device, "Aerial", PrimitiveType.Cube, new Vector3(0.11f, 0.3f, 0f), new Vector3(0.012f, 0.45f, 0.012f), P.SteelBare);
-                    VenueMotion.Piece(_device, "Led", PrimitiveType.Sphere, new Vector3(0f, 0.06f, 0.035f), Vector3.one * 0.025f, accent, true);
-                    _stickL = Joint(_device, "StickL", new Vector3(-0.07f, 0f, 0.035f));
-                    _stickR = Joint(_device, "StickR", new Vector3(0.07f, 0f, 0.035f));
-                    VenueMotion.Piece(_stickL, "Knob", PrimitiveType.Cube, new Vector3(0f, 0f, 0.03f), new Vector3(0.02f, 0.02f, 0.06f), P.SteelBare);
-                    VenueMotion.Piece(_stickR, "Knob", PrimitiveType.Cube, new Vector3(0f, 0f, 0.03f), new Vector3(0.02f, 0.02f, 0.06f), P.SteelBare);
+                    // radio transmitter held in both hands, aerial up, two sticks; studio headphones
+                    Kit(_headC, "Headband", CoachMesh.Cached("fc_band", () => CoachMesh.Tube(new[] { new Vector3(-0.112f, 0f, 0f), new Vector3(-0.1f, 0.095f, 0f), new Vector3(0f, 0.145f, 0f), new Vector3(0.1f, 0.095f, 0f), new Vector3(0.112f, 0f, 0f) }, 0.008f, 0.008f, 10, 0.5f)), dark, Vector3.zero);
+                    foreach (var sx in new[] { -1f, 1f })
+                    {
+                        Kit(_headC, "Cup", CoachMesh.Cached("fc_cup", () => CoachMesh.Ellipsoid(new Vector3(0.024f, 0.042f, 0.038f), 10, 16)), dark, new Vector3(sx * 0.106f, 0f, 0f));
+                        Kit(_headC, "CupGlow", CoachMesh.Cached("fc_cupring", () => CoachMesh.Band(0.026f, 0.026f, -0.003f, 0.003f, 0f, Mathf.PI * 2f, 24, 0.005f)), glow, new Vector3(sx * 0.128f, 0f, 0f), Quaternion.Euler(0f, 0f, 90f));
+                    }
+                    _device = new GameObject("Transmitter").transform;
+                    _device.SetParent(_torso, false);
+                    _device.localPosition = new Vector3(0f, 0.31f, 0.4f);
+                    Kit(_device, "Box", RBox(new Vector3(0.26f, 0.15f, 0.055f), 0.02f), dark, Vector3.zero);
+                    Kit(_device, "Face", RBox(new Vector3(0.22f, 0.11f, 0.006f), 0.004f), CoachMats.Get(CoachMats.Fab.Metal, P.GunmetalFrame), new Vector3(0f, 0f, 0.028f));
+                    Kit(_device, "Aerial", CoachMesh.Cached("fc_aerial", () => CoachMesh.Tube(new[] { new Vector3(0f, 0f, 0f), new Vector3(0f, 0.22f, 0f), new Vector3(0f, 0.42f, 0f) }, 0.007f, 0.004f, 8)), steel, new Vector3(0.1f, 0.07f, -0.01f));
+                    Kit(_device, "AerialTip", Ball(0.012f), glow, new Vector3(0.1f, 0.5f, -0.01f));
+                    Kit(_device, "Led", Ball(0.009f), glow, new Vector3(0f, 0.05f, 0.032f));
+                    foreach (var gx in new[] { -0.11f, 0.11f })
+                        Kit(_device, "Grip", RBox(new Vector3(0.045f, 0.12f, 0.06f), 0.018f), dark, new Vector3(gx, -0.05f, -0.005f));
+                    _stickL = new GameObject("StickL").transform; _stickL.SetParent(_device, false); _stickL.localPosition = new Vector3(-0.06f, 0f, 0.032f);
+                    _stickR = new GameObject("StickR").transform; _stickR.SetParent(_device, false); _stickR.localPosition = new Vector3(0.06f, 0f, 0.032f);
+                    foreach (var st in new[] { _stickL, _stickR })
+                    {
+                        Kit(st, "Shaft", CoachMesh.Cached("fc_stick", () => CoachMesh.Tube(new[] { Vector3.zero, new Vector3(0f, 0f, 0.025f), new Vector3(0f, 0f, 0.045f) }, 0.004f, 0.004f, 8)), steel, Vector3.zero);
+                        Kit(st, "Knob", Ball(0.01f), dark, new Vector3(0f, 0f, 0.05f));
+                    }
                     break;
                 }
                 case Gear.Headset:
                 {
-                    VenueMotion.Piece(_head, "Visor", PrimitiveType.Cube, new Vector3(0f, 0.02f, 0.12f), new Vector3(0.24f, 0.1f, 0.1f), P.CoachRemote);
-                    VenueMotion.Piece(_head, "VisorGlow", PrimitiveType.Cube, new Vector3(0f, 0.02f, 0.172f), new Vector3(0.2f, 0.03f, 0.005f), accent, true);
-                    VenueMotion.Piece(_head, "Strap", PrimitiveType.Cube, new Vector3(0f, 0.02f, -0.02f), new Vector3(0.235f, 0.04f, 0.24f), P.DarkIron);
+                    // VR headset with a glowing front strip, strap, and two hand controllers with tracking rings
+                    Kit(_headC, "Visor", RBox(new Vector3(0.19f, 0.085f, 0.09f), 0.03f), dark, new Vector3(0f, 0.018f, 0.118f));
+                    Kit(_headC, "VisorGlow", RBox(new Vector3(0.16f, 0.018f, 0.006f), 0.003f), glow, new Vector3(0f, 0.018f, 0.164f));
+                    Kit(_headC, "Strap", CoachMesh.Cached("fc_vrstrap", () => CoachMesh.Band(0.108f, 0.118f, 0.0f, 0.04f, 0f, Mathf.PI * 2f, 32, 0.012f)), dark, new Vector3(0f, 0f, -0.004f));
                     foreach (var fore in new[] { _foreL, _foreR })
                     {
-                        VenueMotion.Piece(fore, "Wand", PrimitiveType.Cube, new Vector3(0f, -0.3f, 0.05f), new Vector3(0.05f, 0.05f, 0.14f), P.CoachRemote);
-                        VenueMotion.Piece(fore, "Ring", PrimitiveType.Cylinder, new Vector3(0f, -0.3f, 0.13f), new Vector3(0.11f, 0.01f, 0.11f), accent, true, Quaternion.Euler(90f, 0f, 0f));
+                        Kit(fore, "Wand", RBox(new Vector3(0.04f, 0.13f, 0.045f), 0.016f), dark, new Vector3(0f, -0.33f, 0.035f), Quaternion.Euler(70f, 0f, 0f));
+                        Kit(fore, "Ring", CoachMesh.Cached("fc_wandring", () => CoachMesh.Band(0.05f, 0.05f, -0.004f, 0.004f, 0f, Mathf.PI * 2f, 28, 0.008f)), glow, new Vector3(0f, -0.3f, 0.1f), Quaternion.Euler(20f, 0f, 0f));
                     }
                     break;
                 }
                 default:
                 {
-                    // mocap: markers on every joint, a tracker crown, cables down the back
-                    void Dot(Transform t, Vector3 p) => VenueMotion.Piece(t, "Marker", PrimitiveType.Sphere, p, Vector3.one * 0.045f, accent, true);
-                    Dot(_head, new Vector3(0f, 0.14f, 0f)); Dot(_head, new Vector3(0.1f, 0.06f, 0.06f)); Dot(_head, new Vector3(-0.1f, 0.06f, 0.06f));
-                    Dot(_torso, new Vector3(0f, 0.45f, 0.14f)); Dot(_torso, new Vector3(0f, 0.15f, 0.14f));
-                    Dot(_hips, new Vector3(0.18f, 0f, 0.1f)); Dot(_hips, new Vector3(-0.18f, 0f, 0.1f));
-                    foreach (var a in new[] { _armL, _armR }) { Dot(a, Vector3.zero); Dot(a, new Vector3(0f, -0.3f, 0.05f)); }
-                    foreach (var f in new[] { _foreL, _foreR }) Dot(f, new Vector3(0f, -0.3f, 0f));
-                    foreach (var l in new[] { _legL, _legR }) { Dot(l, new Vector3(0f, -0.44f, 0.08f)); Dot(l, new Vector3(0f, -0.86f, 0.12f)); }
-                    VenueMotion.Piece(_head, "Crown", PrimitiveType.Cylinder, new Vector3(0f, 0.11f, 0f), new Vector3(0.24f, 0.015f, 0.24f), P.CoachRemote);
-                    VenueMotion.Piece(_torso, "Pack", PrimitiveType.Cube, new Vector3(0f, 0.3f, -0.17f), new Vector3(0.26f, 0.32f, 0.1f), P.CoachRemote);
-                    VenueMotion.Piece(_torso, "Cable", PrimitiveType.Cube, new Vector3(0.05f, -0.35f, -0.26f), new Vector3(0.03f, 1.3f, 0.03f), P.DarkIron, false, Quaternion.Euler(-14f, 0f, 0f));
+                    // mocap: glowing markers on every joint, a tracker crown, a pack and a cable down the back
+                    void Dot(Transform t, Vector3 p) => Kit(t, "Marker", Ball(0.016f), glow, p);
+                    Dot(_headC, new Vector3(0f, 0.14f, 0f)); Dot(_headC, new Vector3(0.1f, 0.06f, 0.05f)); Dot(_headC, new Vector3(-0.1f, 0.06f, 0.05f));
+                    Dot(_torso, new Vector3(0f, 0.45f, 0.17f)); Dot(_torso, new Vector3(0f, 0.15f, 0.17f));
+                    Dot(_hips, new Vector3(0.19f, 0.02f, 0.08f)); Dot(_hips, new Vector3(-0.19f, 0.02f, 0.08f));
+                    foreach (var a in new[] { _armL, _armR }) { Dot(a, new Vector3(0f, 0.06f, 0f)); Dot(a, new Vector3(0f, -0.3f, 0.06f)); }
+                    foreach (var f in new[] { _foreL, _foreR }) Dot(f, new Vector3(0f, -0.25f, 0.04f));
+                    foreach (var l in new[] { _legL, _legR }) Dot(l, new Vector3(0f, -0.44f, 0.08f));
+                    foreach (var k in new[] { _kneeL, _kneeR }) Dot(k, new Vector3(0f, -0.38f, 0.07f));
+                    Kit(_headC, "Crown", CoachMesh.Cached("fc_crown", () => CoachMesh.Band(0.112f, 0.122f, 0.06f, 0.075f, 0f, Mathf.PI * 2f, 32, 0.01f)), dark, Vector3.zero);
+                    Kit(_torso, "Pack", RBox(new Vector3(0.22f, 0.28f, 0.08f), 0.03f), dark, new Vector3(0f, 0.32f, -0.2f));
+                    Kit(_torso, "PackGlow", RBox(new Vector3(0.12f, 0.02f, 0.006f), 0.003f), glow, new Vector3(0f, 0.38f, -0.242f));
+                    Kit(_torso, "Cable", CoachMesh.Cached("fc_cable", () => CoachMesh.Tube(new[] { new Vector3(0.05f, 0.2f, -0.23f), new Vector3(0.07f, -0.1f, -0.22f), new Vector3(0.12f, -0.5f, -0.3f), new Vector3(0.2f, -0.9f, -0.45f) }, 0.009f, 0.009f, 8)), dark, Vector3.zero);
                     break;
                 }
             }
-        }
-
-        private static Transform BuildArm(Transform shoulder, Color cloth, Color skin)
-        {
-            VenueMotion.Piece(shoulder, "Upper", PrimitiveType.Capsule, new Vector3(0f, -0.16f, 0f), new Vector3(0.11f, 0.17f, 0.11f), cloth);
-            var fore = new GameObject("Fore").transform;
-            fore.SetParent(shoulder, false);
-            fore.localPosition = new Vector3(0f, -0.32f, 0f);
-            VenueMotion.Piece(fore, "Lower", PrimitiveType.Capsule, new Vector3(0f, -0.15f, 0f), new Vector3(0.09f, 0.15f, 0.09f), cloth);
-            VenueMotion.Piece(fore, "Hand", PrimitiveType.Sphere, new Vector3(0f, -0.32f, 0f), Vector3.one * 0.09f, skin);
-            return fore;
         }
 
         // ------------------------------------------------------------------ animation
@@ -259,6 +282,7 @@ namespace IronFauna.Brawl
             // base pose
             Quaternion armL = E(-40f, 0f, -8f), armR = E(-40f, 0f, 8f), foreL = E(-70f, 0f, 0f), foreR = E(-70f, 0f, 0f);
             Quaternion torso = E(6f, 0f, -_lean * 6f), head = E(8f, 0f, 0f), legL = Quaternion.identity, legR = Quaternion.identity;
+            Quaternion kneeL = E(4f, 0f, 0f), kneeR = E(4f, 0f, 0f);
             Vector3 hips = _restHips;
 
             if (gear == Gear.RemoteControl)
@@ -293,15 +317,17 @@ namespace IronFauna.Brawl
                     {
                         float ext = active ? 1f : wind ? 0.35f : 0.15f;
                         legR = E(-85f * ext, 0f, 0f);
+                        kneeR = E(Mathf.Lerp(70f, 4f, ext), 0f, 0f);
                         torso = E(-14f * ext, -10f * ext, 0f);
                     }
                     if (slip) { torso = torso * E(10f, 0f, _lean >= 0f ? -26f : 26f); hips += new Vector3(_lean >= 0f ? 0.12f : -0.12f, -0.05f, 0f); }
-                    if (crouch) { hips += Vector3.down * 0.28f; legL = E(-55f, 0f, 0f); legR = E(-55f, 0f, 0f); torso = torso * E(18f, 0f, 0f); }
+                    if (crouch) { hips += Vector3.down * 0.24f; legL = E(-60f, 0f, 0f); legR = E(-60f, 0f, 0f); kneeL = E(105f, 0f, 0f); kneeR = E(105f, 0f, 0f); torso = torso * E(28f, 0f, 0f); }
                     else if (speed > 0.5f && !(striking && kick))
                     {
                         _walkPhase += dt * Mathf.Lerp(5f, 10f, Mathf.Clamp01(speed / 7f));
                         float s = Mathf.Sin(_walkPhase) * Mathf.Clamp01(speed / 4f) * 28f;
                         legL = E(s, 0f, 0f); legR = E(-s, 0f, 0f);
+                        kneeL = E(4f + Mathf.Max(0f, s) * 1.4f, 0f, 0f); kneeR = E(4f + Mathf.Max(0f, -s) * 1.4f, 0f, 0f);
                         hips += Vector3.up * Mathf.Abs(Mathf.Cos(_walkPhase)) * 0.04f;
                     }
                     else
@@ -349,6 +375,8 @@ namespace IronFauna.Brawl
             _foreR.localRotation = Quaternion.Slerp(_foreR.localRotation, foreR, k);
             _legL.localRotation = Quaternion.Slerp(_legL.localRotation, legL, k);
             _legR.localRotation = Quaternion.Slerp(_legR.localRotation, legR, k);
+            if (_kneeL != null) _kneeL.localRotation = Quaternion.Slerp(_kneeL.localRotation, kneeL, k);
+            if (_kneeR != null) _kneeR.localRotation = Quaternion.Slerp(_kneeR.localRotation, kneeR, k);
         }
     }
 }

@@ -8,6 +8,7 @@ using IronFauna.Boxing;
 using IronFauna.Clamshell;
 using IronFauna.Core;
 using IronFauna.Menu;
+using IronFauna.Pilots;
 
 namespace IronFauna.Brawl
 {
@@ -986,7 +987,14 @@ namespace IronFauna.Brawl
                 if (f.pilot != null && f.pilot.coachSuit >= 0) suit = IronFaunaPalette.CoachSuits[f.pilot.coachSuit % IronFaunaPalette.CoachSuits.Length];
                 Color accent = f.team == 2 ? IronFaunaPalette.CrimsonFront : f.player || f.team == 1 ? IronFaunaPalette.CyanEnergy : IronFaunaPalette.HazardYellow;
                 string label = string.IsNullOrEmpty(f.name) ? "COACH" : f.name.ToUpperInvariant();
-                coaches.Add(FightCoach.Spawn(_arena, config.stage, IslandRadius, ArenaTop, f.ragdoll, f.ghost, gear, suit, accent, label, bearing));
+                CoachOutfit outfit;
+                if (f.pilot != null) outfit = CoachWardrobe.Resolve(f.pilot);
+                else
+                {
+                    var bai = f.ghostGo != null ? f.ghostGo.GetComponent<MechBoxerAI>() : null;
+                    outfit = FightCoach.OutfitForBot(label + n, bai != null ? bai.skill : 0.5f, f.isBoss);
+                }
+                coaches.Add(FightCoach.Spawn(_arena, config.stage, IslandRadius, ArenaTop, f.ragdoll, f.ghost, gear, suit, accent, label, bearing, outfit));
                 n++;
             }
             foreach (var c in coaches)

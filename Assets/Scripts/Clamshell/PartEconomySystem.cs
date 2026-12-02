@@ -305,14 +305,14 @@ namespace IronFauna.Clamshell
     }
 
     /// <summary>
-    /// Underground Black Market ("Chop Shop"): refreshes its stock of Contraband cursed parts
-    /// every time the player finishes a match round (persisted across sessions).
+    /// Underground Black Market ("Chop Shop"): refreshes its 12-item tiered stock (4 Light, 4 Medium, 4 Heavy)
+    /// of Contraband cursed parts every time the player finishes a match round (persisted across sessions).
     /// </summary>
     public static class BlackMarketManager
     {
         private const string CyclePrefKey = "IronFauna.BlackMarketCycle.v1";
         public const int MysteryCrateCost = 1400;
-        public const int StockSize = 6;
+        public const int StockSize = 12;
 
         private static int _loadedCycle = -1;
         private static readonly List<PartInstance> _stock = new List<PartInstance>();
@@ -336,6 +336,7 @@ namespace IronFauna.Clamshell
             PlayerPrefs.Save();
             _stock.Clear();
             _soldUids.Clear();
+            BlackMarketBarter.ClearForNewCycle();
         }
 
         public static string RefreshStatusText => $"REFRESHES EVERY PLAYED ROUND  //  STOCK #{RoundCycle}";
@@ -347,20 +348,43 @@ namespace IronFauna.Clamshell
             {
                 _soldUids.Clear();
                 var rng = new System.Random(cid * 7919 + 1337);
-                for (int i = 0; i < StockSize; i++)
+                var byTier = new List<ClamshellSetArchetype>[3]
                 {
-                    var slot = (ClamshellSlot)rng.Next(0, MechLoadout.SlotCount);
-                    var set = (ClamshellSetArchetype)rng.Next(0, ClamshellCatalog.SetCount);
-                    PartRarity rarity = i == 0 ? PartRarity.Mythic
-                                      : i == 1 ? PartRarity.Legendary
-                                      : i == 2 ? PartRarity.Exotic
-                                      : i == 3 ? PartRarity.Epic
-                                      : i == 4 ? PartRarity.Superior
-                                      : PartRarity.Rare;
-                    bool cursed = i < 4;
-                    var item = PartGenerator.RollPart(slot, set, rarity, cursed, rng);
-                    item.uid = $"BM_{cid}_{i}";
-                    _stock.Add(item);
+                    new List<ClamshellSetArchetype>(),
+                    new List<ClamshellSetArchetype>(),
+                    new List<ClamshellSetArchetype>(),
+                };
+                for (int s = 0; s < ClamshellCatalog.SetCount; s++)
+                {
+                    var st = (ClamshellSetArchetype)s;
+                    byTier[(int)ClamshellCatalog.WeightTier(st)].Add(st);
+                }
+
+                // Build 4 Light, 4 Medium, 4 Heavy contraband parts spread cleanly across Body/Front/Back slots!
+                ClamshellSlot[] slotSample =
+                {
+                    ClamshellSlot.HeadFront, ClamshellSlot.BodyFront, ClamshellSlot.HandFront, ClamshellSlot.FootFront,
+                    ClamshellSlot.HeadBack,  ClamshellSlot.BodyBack,  ClamshellSlot.ShoulderBack, ClamshellSlot.ThighBack,
+                    ClamshellSlot.LowerArmFront, ClamshellSlot.CalfFront, ClamshellSlot.UpperArmBack, ClamshellSlot.CalfBack,
+                };
+                for (int tier = 0; tier < 3; tier++)
+                {
+                    var pool = byTier[tier];
+                    for (int k = 0; k < 4; k++)
+                    {
+                        int idx = tier * 4 + k;
+                        var slot = slotSample[(idx + (cid % 4)) % slotSample.Length];
+                        var set = pool[rng.Next(0, pool.Count)];
+                        PartRarity rarity = tier == 0
+                            ? (k == 0 ? PartRarity.Epic : k == 1 ? PartRarity.Superior : PartRarity.Rare)
+                            : tier == 1
+                            ? (k == 0 ? PartRarity.Exotic : k == 1 ? PartRarity.Epic : PartRarity.Superior)
+                            : (k == 0 ? PartRarity.Mythic : k == 1 ? PartRarity.Legendary : PartRarity.Exotic);
+                        bool cursed = k < 3;
+                        var item = PartGenerator.RollPart(slot, set, rarity, cursed, rng);
+                        item.uid = $"BM_{cid}_{idx}";
+                        _stock.Add(item);
+                    }
                 }
             }
             return _stock;
@@ -370,11 +394,19 @@ namespace IronFauna.Clamshell
 
         public static bool BuyContraband(PilotProfile buyer, PartInstance item)
         {
+            return BuyContrabandWithPrice(buyer, item, item != null ? item.valueScrap : 0);
+        }
+
+        public static bool BuyContrabandWithPrice(PilotProfile buyer, PartInstance item, int finalPrice)
+        {
             if (buyer == null || item == null || IsSold(item.uid)) return false;
+            var tier = ClamshellCatalog.WeightTier(item.set);
+            if (!BlackMarketFactions.IsBlackMarketTierUnlocked(buyer, tier)) return false;
             if (buyer.Level < ClamshellCatalog.RequiredLevel(item.rarity)) return false;
-            if (buyer.scrap < item.valueScrap) return false;
+            int cost = Mathf.Max(0, finalPrice);
+            if (buyer.scrap < cost) return false;
             buyer.EnsureSize();
-            buyer.scrap -= item.valueScrap;
+            buyer.scrap -= cost;
             _soldUids.Add(item.uid);
             var owned = JsonUtility.FromJson<PartInstance>(JsonUtility.ToJson(item));
             owned.uid = Guid.NewGuid().ToString("N").Substring(0, 12);
@@ -383,11 +415,12 @@ namespace IronFauna.Clamshell
             return true;
         }
 
-        public static PartInstance BuyMysteryCrate(PilotProfile buyer)
+        public static PartInstance BuyMysteryCrate(PilotProfile buyer, int priceOverride = -1)
         {
-            if (buyer == null || buyer.scrap < MysteryCrateCost) return null;
+            int cost = priceOverride >= 0 ? priceOverride : MysteryCrateCost;
+            if (buyer == null || buyer.scrap < cost) return null;
             buyer.EnsureSize();
-            buyer.scrap -= MysteryCrateCost;
+            buyer.scrap -= cost;
             var rolled = PartGenerator.RollMysteryCrate(blackMarketCrate: true);
             buyer.AddInventoryPart(rolled, equipImmediately: false);
             PilotStore.Save();

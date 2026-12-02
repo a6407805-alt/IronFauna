@@ -20,6 +20,7 @@ namespace IronFauna.Menu
     {
         private enum HubScreen { Shop, Locker, Forge, Dojo, Trade, Coach, BlackMarket }
         private enum LockerFilter { Frame, All, Head, Body, Arms, Legs }
+        private enum LockerSideFilter { All, Front, Back }
 
         private HubScreen _hubScreen = HubScreen.Shop;
         private readonly Dictionary<HubScreen, GameObject> _hubScreenRoots = new Dictionary<HubScreen, GameObject>();
@@ -52,7 +53,11 @@ namespace IronFauna.Menu
 
         // Locker (Inventory + Frame Upgrades + Paint Studio) refs
         private LockerFilter _lockerFilter = LockerFilter.All;
+        private LockerSideFilter _lockerSideFilter = LockerSideFilter.All;
         private readonly Dictionary<LockerFilter, Image> _lockerFilterButtons = new Dictionary<LockerFilter, Image>();
+        private GameObject _lockerSideRowGo;
+        private readonly Dictionary<LockerSideFilter, Image> _lockerSideButtons = new Dictionary<LockerSideFilter, Image>();
+        private readonly Dictionary<LockerSideFilter, Text> _lockerSideTexts = new Dictionary<LockerSideFilter, Text>();
         private Text _lockerHeaderLabel;
         private Transform _lockerContent;
         private Image _lockerPaintPreviewFront;
@@ -79,21 +84,7 @@ namespace IronFauna.Menu
         private Image _tradeTabSellBtn;
         private bool _tradeHooked;
 
-        // Coach refs
-        private Transform _coachContent;
-        private bool _coachShowUpgrades;
-        private Image _coachTabLookBtn;
-        private Image _coachTabUpgradesBtn;
-
-        // Black Market (Outside Back Alley) refs
-        private Text _bmHeaderLabel;
-        private Transform _bmContent;
-        private bool _bmShowChips;
-        private Image _bmTabPartsBtn;
-        private Image _bmTabChipsBtn;
-        private GameObject _bmCrateBoxGo;
-        private Button _bmCrateBtn;
-        private Text _bmCrateResult;
+        // Coach studio refs live in IronFaunaMenuCoachShop.cs
 
         // Repair Bay refs
         private Text _repairIntegrityLabel;
@@ -203,6 +194,8 @@ namespace IronFauna.Menu
                                                   : screen == HubScreen.Trade ? HubEnvironmentStages.Mode.TradeDesk
                                                   : HubEnvironmentStages.Mode.CoachStudio;
                 _hubEnvStages.EnterView(envMode, cam);
+                if (screen == HubScreen.BlackMarket) OnEnteredBlackMarketView();
+                if (screen == HubScreen.Coach) _hubEnvStages.FocusCoachSlot(-1);   // full body on arrival; slot chips push in
             }
             else
             {
@@ -274,7 +267,41 @@ namespace IronFauna.Menu
                 _lockerFilterButtons[lf] = b.targetGraphic as Image;
             }
 
-            _lockerContent = MakeScrollContent(panel.transform, "LockerList", 162f, 16f);
+            // Color-Coded Side Filter Row (ALL SIDES | ▲ FRONT | ▼ BACK — matches Shop Front/Back)
+            var sideRow = MenuUI.NewRect(panel.transform, "LockerSideFilters");
+            _lockerSideRowGo = sideRow.gameObject;
+            MenuUI.Place(sideRow, new Vector2(0f, 1f), Vector2.one, new Vector2(18f, -204f), new Vector2(-18f, -158f));
+            var lsh = MenuUI.HStack(sideRow.gameObject, 8f, 0); lsh.childForceExpandWidth = true;
+
+            void AddLockerSideBtn(LockerSideFilter sf, string lbl, Color? stripeCol)
+            {
+                Color hoverCol = stripeCol ?? IronFaunaPalette.UiSelect;
+                var sb = MenuUI.CreateButton(sideRow, lbl, 18, IronFaunaPalette.UiButton, hoverCol, IronFaunaPalette.UiText, () =>
+                {
+                    _lockerSideFilter = sf;
+                    _colorPicker?.Hide();
+                    if (sf == LockerSideFilter.Front) _stage?.TurnTurntableToSide(true);
+                    else if (sf == LockerSideFilter.Back) _stage?.TurnTurntableToSide(false);
+                    RefreshAll();
+                });
+                MenuUI.Size(sb, 44f, 80f, 1f);
+                var st = sb.GetComponentInChildren<Text>();
+                if (stripeCol.HasValue)
+                {
+                    var stripe = MenuUI.Panel(sb.transform, "SideBar", stripeCol.Value);
+                    stripe.raycastTarget = false;
+                    MenuUI.Place(stripe.rectTransform, Vector2.zero, new Vector2(0f, 1f), Vector2.zero, new Vector2(7f, 0f));
+                    if (st != null) st.rectTransform.offsetMin = new Vector2(14f, 0f);
+                }
+                if (st != null) MenuUI.Fit(st, 12);
+                _lockerSideButtons[sf] = sb.targetGraphic as Image;
+                _lockerSideTexts[sf] = st;
+            }
+            AddLockerSideBtn(LockerSideFilter.All,   "ALL SIDES", null);
+            AddLockerSideBtn(LockerSideFilter.Front, "▲ FRONT",   IronFaunaPalette.CyanEnergy);
+            AddLockerSideBtn(LockerSideFilter.Back,  "▼ BACK",    IronFaunaPalette.OrangeJointCore);
+
+            _lockerContent = MakeScrollContent(panel.transform, "LockerList", 212f, 16f);
 
             var orbitHint = MenuUI.Label(screen, "DRAG ROBOT TO ROTATE   //   SCROLL TO ZOOM   //   EQUIP TO BOLT PARTS LIVE", 17, IronFaunaPalette.UiTextDim, TextAnchor.LowerRight);
             MenuUI.Place(orbitHint.rectTransform, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-920f, 110f), new Vector2(-28f, 140f));
@@ -352,6 +379,27 @@ namespace IronFauna.Menu
             if (_lockerHeaderLabel != null)
                 _lockerHeaderLabel.text = $"{divName} DIV   //   RANK [{rank.letter}] ({rank.powerRating} PWR)   //   PARTS: {total}   //   {scrap:N0} SCRAP";
 
+            bool showSides = _lockerFilter != LockerFilter.Frame;
+            if (_lockerSideRowGo != null) _lockerSideRowGo.SetActive(showSides);
+            var lockerVp = _lockerContent.parent as RectTransform;
+            if (lockerVp != null)
+                MenuUI.Place(lockerVp, Vector2.zero, Vector2.one, new Vector2(0f, 16f), new Vector2(0f, showSides ? -212f : -162f));
+
+            foreach (var kv in _lockerSideButtons)
+            {
+                if (kv.Value == null) continue;
+                bool active = kv.Key == _lockerSideFilter;
+                Color sideCol = kv.Key == LockerSideFilter.Front ? IronFaunaPalette.CyanEnergy
+                              : kv.Key == LockerSideFilter.Back ? IronFaunaPalette.OrangeJointCore
+                              : IronFaunaPalette.UiSelect;
+                Color idleBg = kv.Key == LockerSideFilter.All
+                    ? IronFaunaPalette.UiButton
+                    : IronFaunaPalette.Lerp(IronFaunaPalette.DarkIron, sideCol, 0.24f);
+                MenuUI.SetButtonColors(kv.Value, active ? sideCol : idleBg, sideCol);
+                if (_lockerSideTexts.TryGetValue(kv.Key, out var st) && st != null)
+                    st.color = (active && kv.Key != LockerSideFilter.All) ? IronFaunaPalette.DarkIron : IronFaunaPalette.UiText;
+            }
+
             if (_lockerFilter == LockerFilter.Frame)
             {
                 RefreshLockerFramePanel(pilot);
@@ -371,7 +419,10 @@ namespace IronFauna.Menu
             var sorted = new List<PartInstance>();
             foreach (var p in pilot.partInventory)
             {
-                if (p != null && MatchesLockerFilter(p.slot, _lockerFilter)) sorted.Add(p);
+                if (p == null || !MatchesLockerFilter(p.slot, _lockerFilter)) continue;
+                if (_lockerSideFilter == LockerSideFilter.Front && !MechLoadout.IsFrontSlot(p.slot)) continue;
+                if (_lockerSideFilter == LockerSideFilter.Back && MechLoadout.IsFrontSlot(p.slot)) continue;
+                sorted.Add(p);
             }
             sorted.Sort((a, b) =>
             {
@@ -384,7 +435,8 @@ namespace IronFauna.Menu
 
             if (sorted.Count == 0)
             {
-                var none = MenuUI.Label(_lockerContent, $"NO {_lockerFilter.ToString().ToUpperInvariant()} PARTS IN LOCKER.", 20, IronFaunaPalette.UiTextDim, TextAnchor.MiddleLeft);
+                string sideLbl = _lockerSideFilter == LockerSideFilter.All ? "" : _lockerSideFilter.ToString().ToUpperInvariant() + " ";
+                var none = MenuUI.Label(_lockerContent, $"NO {sideLbl}{_lockerFilter.ToString().ToUpperInvariant()} PARTS IN LOCKER.", 20, IronFaunaPalette.UiTextDim, TextAnchor.MiddleLeft);
                 MenuUI.Size(none, 60f);
                 return;
             }
@@ -1257,352 +1309,7 @@ namespace IronFauna.Menu
             }
         }
 
-        // ------------------------------------------------------------------ 4. DEDICATED COACH CUSTOMIZATION STUDIO (LIVE 3D COACH ON RIGHT HALF!)
-        private void BuildCoachScreen(Transform garageRoot)
-        {
-            var screen = MenuUI.NewRect(garageRoot, "Screen_Coach");
-            MenuUI.Fill(screen);
-            _hubScreenRoots[HubScreen.Coach] = screen.gameObject;
-
-            // Left panel holds Coach Appearance + Pilot Upgrades; right half stays completely OPEN showing your live 3D Coach!
-            var panel = MenuUI.Panel(screen, "CoachPanel", IronFaunaPalette.WithAlpha(IronFaunaPalette.UiPanel, 0.86f));
-            MenuUI.Place(panel.rectTransform, Vector2.zero, new Vector2(0f, 1f), new Vector2(28f, 32f), new Vector2(1060f, -104f));
-
-            var title = MenuUI.Label(panel.transform, "COACH STUDIO  //  CUSTOMIZE YOUR RINGSIDE COACH", 26, IronFaunaPalette.HazardYellow, TextAnchor.MiddleLeft, FontStyle.Bold);
-            MenuUI.Place(title.rectTransform, new Vector2(0f, 1f), Vector2.one, new Vector2(22f, -54f), new Vector2(-22f, -10f));
-            MenuUI.Fit(title, 15);
-
-            var tabRow = MenuUI.NewRect(panel.transform, "CoachSubTabs");
-            MenuUI.Place(tabRow, new Vector2(0f, 1f), Vector2.one, new Vector2(18f, -118f), new Vector2(-18f, -62f));
-            var ch = MenuUI.HStack(tabRow.gameObject, 10f, 0); ch.childForceExpandWidth = true;
-
-            var lookTab = MenuUI.CreateButton(tabRow, "APPEARANCE & IDENTITY", 20, IronFaunaPalette.UiSelect, IronFaunaPalette.HazardYellow, IronFaunaPalette.UiText, () => { _coachShowUpgrades = false; RefreshAll(); });
-            MenuUI.Size(lookTab, 54f, 180f, 1f);
-            _coachTabLookBtn = lookTab.targetGraphic as Image;
-
-            var upgTab = MenuUI.CreateButton(tabRow, "PILOT UPGRADES & STATS", 20, IronFaunaPalette.UiButton, IronFaunaPalette.CyanEnergy, IronFaunaPalette.UiText, () => { _coachShowUpgrades = true; RefreshAll(); });
-            MenuUI.Size(upgTab, 54f, 180f, 1f);
-            _coachTabUpgradesBtn = upgTab.targetGraphic as Image;
-
-            _coachContent = MakeScrollContent(panel.transform, "CoachContent", 128f, 16f);
-
-            var backShop = MenuUI.CreateButton(screen, "RETURN TO SHOP", 22, IronFaunaPalette.UiButton, IronFaunaPalette.UiSelect, IronFaunaPalette.UiText, () => SelectHubScreen(HubScreen.Shop));
-            MenuUI.Place((RectTransform)backShop.transform, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-340f, 32f), new Vector2(-28f, 102f));
-
-            screen.gameObject.SetActive(false);
-        }
-
-        private void ApplyCoachLookChange(PilotProfile pilot)
-        {
-            PilotStore.Save();
-            _hubEnvStages?.SyncCoachAppearance(pilot);
-            PartySession.Existing?.NotifyLocalProfileChanged();
-            RefreshAll();
-        }
-
-        private void RefreshCoachScreen(PilotProfile pilot)
-        {
-            if (_coachContent == null || pilot == null) return;
-            for (int i = _coachContent.childCount - 1; i >= 0; i--) Destroy(_coachContent.GetChild(i).gameObject);
-
-            if (_coachTabLookBtn != null) MenuUI.SetButtonColors(_coachTabLookBtn, !_coachShowUpgrades ? IronFaunaPalette.UiSelect : IronFaunaPalette.UiButton, IronFaunaPalette.HazardYellow);
-            if (_coachTabUpgradesBtn != null) MenuUI.SetButtonColors(_coachTabUpgradesBtn, _coachShowUpgrades ? IronFaunaPalette.OrangeJointCore : IronFaunaPalette.UiButton, IronFaunaPalette.CyanEnergy);
-
-            if (!_coachShowUpgrades)
-            {
-                var nameLbl = MenuUI.Label(_coachContent, "COACH / PILOT NAME:", 19, IronFaunaPalette.UiTextDim, TextAnchor.MiddleLeft, FontStyle.Bold);
-                MenuUI.Size(nameLbl, 30f);
-                var nameField = BuildInputField(_coachContent, pilot.name);
-                MenuUI.Size((RectTransform)nameField.transform, 54f);
-                nameField.characterLimit = 16;
-                nameField.onEndEdit.AddListener(v =>
-                {
-                    if (!string.IsNullOrWhiteSpace(v))
-                    {
-                        pilot.name = v.Trim().ToUpperInvariant();
-                        ApplyCoachLookChange(pilot);
-                    }
-                });
-
-                var clanLbl = MenuUI.Label(_coachContent, "TEAM / CLAN TAG (SHOWN ABOVE COACH IN RING, MAX 6):", 19, IronFaunaPalette.UiTextDim, TextAnchor.MiddleLeft, FontStyle.Bold);
-                MenuUI.Size(clanLbl, 30f);
-                var clanField = BuildInputField(_coachContent, pilot.clan);
-                MenuUI.Size((RectTransform)clanField.transform, 54f);
-                clanField.characterLimit = 6;
-                clanField.onEndEdit.AddListener(v =>
-                {
-                    pilot.clan = (v ?? "").Trim().ToUpperInvariant();
-                    ApplyCoachLookChange(pilot);
-                });
-
-                int suitCount = IronFaunaPalette.CoachSuits.Length;
-                var suitCycler = MenuUI.CreateCycler(_coachContent, "Suit color",
-                    () => { pilot.coachSuit = ((pilot.coachSuit - 1) % suitCount + suitCount) % suitCount; ApplyCoachLookChange(pilot); },
-                    () => { pilot.coachSuit = (pilot.coachSuit + 1) % suitCount; ApplyCoachLookChange(pilot); });
-                suitCycler.Value.text = IronFaunaPalette.CoachSuitNames[Mathf.Abs(pilot.coachSuit) % suitCount];
-
-                int skinCount = IronFaunaPalette.CoachSkins.Length;
-                var skinCycler = MenuUI.CreateCycler(_coachContent, "Skin / Frame",
-                    () => { pilot.coachSkin = ((pilot.coachSkin - 1) % skinCount + skinCount) % skinCount; ApplyCoachLookChange(pilot); },
-                    () => { pilot.coachSkin = (pilot.coachSkin + 1) % skinCount; ApplyCoachLookChange(pilot); });
-                skinCycler.Value.text = IronFaunaPalette.CoachSkinNames[Mathf.Abs(pilot.coachSkin) % skinCount];
-
-                int hatCount = IronFaunaPalette.CoachHatNames.Length;
-                var hatCycler = MenuUI.CreateCycler(_coachContent, "Headgear",
-                    () => { pilot.coachHat = ((pilot.coachHat - 1) % hatCount + hatCount) % hatCount; ApplyCoachLookChange(pilot); },
-                    () => { pilot.coachHat = (pilot.coachHat + 1) % hatCount; ApplyCoachLookChange(pilot); });
-                hatCycler.Value.text = IronFaunaPalette.CoachHatNames[Mathf.Abs(pilot.coachHat) % hatCount];
-
-                int eyeCount = IronFaunaPalette.CoachEyewearNames.Length;
-                var eyeCycler = MenuUI.CreateCycler(_coachContent, "Eyewear",
-                    () => { pilot.coachEyewear = ((pilot.coachEyewear - 1) % eyeCount + eyeCount) % eyeCount; ApplyCoachLookChange(pilot); },
-                    () => { pilot.coachEyewear = (pilot.coachEyewear + 1) % eyeCount; ApplyCoachLookChange(pilot); });
-                eyeCycler.Value.text = IronFaunaPalette.CoachEyewearNames[Mathf.Abs(pilot.coachEyewear) % eyeCount];
-
-                int gearCount = IronFaunaPalette.CoachGearNames.Length;
-                var gearCycler = MenuUI.CreateCycler(_coachContent, "Outerwear",
-                    () => { pilot.coachGear = ((pilot.coachGear - 1) % gearCount + gearCount) % gearCount; ApplyCoachLookChange(pilot); },
-                    () => { pilot.coachGear = (pilot.coachGear + 1) % gearCount; ApplyCoachLookChange(pilot); });
-                gearCycler.Value.text = IronFaunaPalette.CoachGearNames[Mathf.Abs(pilot.coachGear) % gearCount];
-
-                int accCount = IronFaunaPalette.CoachAccents.Length;
-                var accCycler = MenuUI.CreateCycler(_coachContent, "Accent trim",
-                    () => { pilot.coachAccent = ((pilot.coachAccent - 1) % accCount + accCount) % accCount; ApplyCoachLookChange(pilot); },
-                    () => { pilot.coachAccent = (pilot.coachAccent + 1) % accCount; ApplyCoachLookChange(pilot); });
-                accCycler.Value.text = IronFaunaPalette.CoachAccentNames[Mathf.Abs(pilot.coachAccent) % accCount];
-
-                var switchPilot = MenuUI.CreateCycler(_coachContent, "Active pilot",
-                    () => { PilotStore.GaragePilotIndex = (PilotStore.GaragePilotIndex - 1 + PilotStore.Count) % PilotStore.Count; _loadout = PilotStore.GaragePilot.loadout.Clone(); _forgeCrucible.Clear(); RebuildMech(); _hubEnvStages?.SyncCoachAppearance(PilotStore.GaragePilot); RefreshAll(); },
-                    () => { PilotStore.GaragePilotIndex = (PilotStore.GaragePilotIndex + 1) % PilotStore.Count; _loadout = PilotStore.GaragePilot.loadout.Clone(); _forgeCrucible.Clear(); RebuildMech(); _hubEnvStages?.SyncCoachAppearance(PilotStore.GaragePilot); RefreshAll(); });
-                switchPilot.Value.text = $"{pilot.name} ({PilotStore.GaragePilotIndex + 1}/{PilotStore.Count})";
-
-                if (PilotStore.Count < PilotStore.MaxPilots)
-                {
-                    var newPilot = MenuUI.CreateButton(_coachContent, "+ CREATE NEW LV 0 PILOT", 21, IronFaunaPalette.CrimsonFront, IronFaunaPalette.OrangeJointCore, IronFaunaPalette.UiText, () =>
-                    {
-                        PilotStore.Create();
-                        PilotStore.GaragePilotIndex = PilotStore.Count - 1;
-                        _loadout = PilotStore.GaragePilot.loadout.Clone();
-                        _forgeCrucible.Clear();
-                        RebuildMech();
-                        _hubEnvStages?.SyncCoachAppearance(PilotStore.GaragePilot);
-                        RefreshAll();
-                    });
-                    MenuUI.Size(newPilot, 58f);
-                }
-            }
-            else
-            {
-                int lv = pilot.Level;
-                int xpNow = pilot.xp - PilotUpgrades.XpForLevel(lv);
-                int xpNeed = PilotUpgrades.XpForLevel(lv + 1) - PilotUpgrades.XpForLevel(lv);
-                var hdrR = MenuUI.Label(_coachContent, $"PILOT LV {lv} (XP {xpNow}/{xpNeed})  //  {pilot.wins}W - {pilot.matches - pilot.wins}L ({pilot.knockouts} KOs)  //  {pilot.scrap:N0} CR", 21, IronFaunaPalette.CyanEnergy, TextAnchor.MiddleLeft, FontStyle.Bold);
-                MenuUI.Size(hdrR, 44f);
-                MenuUI.Fit(hdrR, 14);
-
-                for (int t = 0; t < PilotUpgrades.TrackCount; t++)
-                {
-                    int track = t;
-                    int cur = pilot.UpgradeLevel(track);
-                    int cost = PilotUpgrades.NextTierCost(pilot, track);
-                    int needLv = PilotUpgrades.NextTierLevelNeeded(pilot, track);
-                    bool can = PilotUpgrades.CanUpgrade(pilot, track);
-
-                    var row = MenuUI.Panel(_coachContent, "Track_" + track, IronFaunaPalette.WithAlpha(IronFaunaPalette.DarkIron, 0.94f));
-                    MenuUI.Size(row, 86f);
-
-                    var tl = MenuUI.Label(row.transform, $"{PilotUpgrades.TrackNames[track]}  (TIER {cur}/{PilotUpgrades.MaxTier})", 21, IronFaunaPalette.UiText, TextAnchor.MiddleLeft, FontStyle.Bold);
-                    MenuUI.Place(tl.rectTransform, new Vector2(0f, 0.52f), new Vector2(0.68f, 1f), new Vector2(16f, 0f), Vector2.zero);
-                    MenuUI.Fit(tl, 14);
-
-                    var sub = MenuUI.Label(row.transform, $"{PilotUpgrades.TrackPerTier[track]} PER TIER", 18, IronFaunaPalette.UiAccent, TextAnchor.MiddleLeft);
-                    MenuUI.Place(sub.rectTransform, new Vector2(0f, 0.06f), new Vector2(0.68f, 0.52f), new Vector2(16f, 0f), Vector2.zero);
-                    MenuUI.Fit(sub, 13);
-
-                    string bTxt = cur >= PilotUpgrades.MaxTier ? "MAXED" : (pilot.Level < needLv ? $"LV {needLv}" : $"BUY {cost} CR");
-                    var ub = MenuUI.CreateButton(row.transform, bTxt, 18, can ? IronFaunaPalette.OrangeJointCore : IronFaunaPalette.UiButton, IronFaunaPalette.RarityLegendary, IronFaunaPalette.UiText, () =>
-                    {
-                        if (PilotUpgrades.Upgrade(pilot, track)) { RebuildMech(); RefreshAll(); }
-                    });
-                    ub.interactable = can;
-                    MenuUI.Place((RectTransform)ub.transform, new Vector2(0.70f, 0.14f), new Vector2(0.98f, 0.86f), Vector2.zero, Vector2.zero);
-                }
-
-                var chipHint = MenuUI.Label(_coachContent, "Looking for Illegal Black Market Chips? Visit BLK MKT -> ILLEGAL CHIPS outside in the back alley!", 18, IronFaunaPalette.ContrabandRed, TextAnchor.MiddleLeft, FontStyle.Bold);
-                MenuUI.Size(chipHint, 46f);
-                MenuUI.Fit(chipHint, 13);
-            }
-        }
-
-        // ------------------------------------------------------------------ 5. OUTSIDE BACK ALLEY BLACK MARKET (CONTRABAND PARTS + ILLEGAL CHIPS!)
-        private void BuildBlackMarketScreen(Transform garageRoot)
-        {
-            var screen = MenuUI.NewRect(garageRoot, "Screen_BlackMarket");
-            MenuUI.Fill(screen);
-            _hubScreenRoots[HubScreen.BlackMarket] = screen.gameObject;
-
-            // Left half: Contraband stock & Illegal Chips; Right half stays OPEN showing the 3D Outside Back Alley & shady dealer "Rust-Eye" Giddy!
-            var panel = MenuUI.Panel(screen, "BmPanel", IronFaunaPalette.WithAlpha(IronFaunaPalette.UiPanel, 0.86f));
-            MenuUI.Place(panel.rectTransform, Vector2.zero, new Vector2(0f, 1f), new Vector2(28f, 32f), new Vector2(1080f, -104f));
-
-            var title = MenuUI.Label(panel.transform, "OUTSIDE BACK ALLEY  //  \"RUST-EYE\" GIDDY'S BLACK MARKET", 26, IronFaunaPalette.ContrabandRed, TextAnchor.MiddleLeft, FontStyle.Bold);
-            MenuUI.Place(title.rectTransform, new Vector2(0f, 1f), Vector2.one, new Vector2(22f, -54f), new Vector2(-22f, -10f));
-            MenuUI.Fit(title, 15);
-
-            _bmHeaderLabel = MenuUI.Label(panel.transform, "", 19, IronFaunaPalette.HazardYellow, TextAnchor.MiddleLeft, FontStyle.Bold);
-            MenuUI.Place(_bmHeaderLabel.rectTransform, new Vector2(0f, 1f), Vector2.one, new Vector2(22f, -88f), new Vector2(-22f, -54f));
-            MenuUI.Fit(_bmHeaderLabel, 14);
-
-            // Sub-tabs: CONTRABAND PARTS (rotates every round) | ILLEGAL CHIPS (permanent combat hardware with trade-offs)
-            var tabRow = MenuUI.NewRect(panel.transform, "BmSubTabs");
-            MenuUI.Place(tabRow, new Vector2(0f, 1f), Vector2.one, new Vector2(18f, -150f), new Vector2(-18f, -94f));
-            var bh = MenuUI.HStack(tabRow.gameObject, 10f, 0); bh.childForceExpandWidth = true;
-
-            var partsTab = MenuUI.CreateButton(tabRow, "CONTRABAND PARTS (ROTATES EVERY ROUND)", 19, IronFaunaPalette.ContrabandRed, IronFaunaPalette.OrangeJointCore, IronFaunaPalette.UiText, () => { _bmShowChips = false; RefreshAll(); });
-            MenuUI.Size(partsTab, 54f, 180f, 1f);
-            var pt = partsTab.GetComponentInChildren<Text>(); if (pt != null) MenuUI.Fit(pt, 13);
-            _bmTabPartsBtn = partsTab.targetGraphic as Image;
-
-            var chipsTab = MenuUI.CreateButton(tabRow, "ILLEGAL CHIPS (BLACK MARKET MODS)", 19, IronFaunaPalette.UiButton, IronFaunaPalette.ContrabandRed, IronFaunaPalette.UiText, () => { _bmShowChips = true; RefreshAll(); });
-            MenuUI.Size(chipsTab, 54f, 180f, 1f);
-            var cht = chipsTab.GetComponentInChildren<Text>(); if (cht != null) MenuUI.Fit(cht, 13);
-            _bmTabChipsBtn = chipsTab.targetGraphic as Image;
-
-            _bmContent = MakeScrollContent(panel.transform, "BmList", 160f, 188f);
-
-            // Bottom Mystery Salvage Crate box inside left panel
-            var crateBox = MenuUI.Panel(panel.transform, "BmCrateBox", IronFaunaPalette.WithAlpha(IronFaunaPalette.DarkIron, 0.96f));
-            _bmCrateBoxGo = crateBox.gameObject;
-            MenuUI.Place(crateBox.rectTransform, Vector2.zero, new Vector2(1f, 0f), new Vector2(18f, 16f), new Vector2(-18f, 178f));
-            var cEdge = MenuUI.Panel(crateBox.transform, "Edge", IronFaunaPalette.RarityLegendary);
-            MenuUI.Place(cEdge.rectTransform, Vector2.zero, new Vector2(0f, 1f), Vector2.zero, new Vector2(8f, 0f));
-
-            _bmCrateBtn = MenuUI.CreateButton(crateBox.transform, $"CRACK BLACK-BOX SALVAGE CRATE ({BlackMarketManager.MysteryCrateCost} CR)", 21,
-                IronFaunaPalette.WithAlpha(IronFaunaPalette.RarityLegendary, 0.30f), IronFaunaPalette.RarityLegendary, IronFaunaPalette.RarityLegendary, CrackBlackMarketCrate);
-            MenuUI.Place((RectTransform)_bmCrateBtn.transform, new Vector2(0f, 0.54f), Vector2.one, new Vector2(20f, 4f), new Vector2(-16f, -10f));
-            var ct = _bmCrateBtn.GetComponentInChildren<Text>(); if (ct != null) MenuUI.Fit(ct, 14);
-
-            _bmCrateResult = MenuUI.Label(crateBox.transform, "Fresh stolen shipment after EVERY round you finish! Crate guarantees Rare -> Mythic standalone part.", 18, IronFaunaPalette.UiText, TextAnchor.MiddleLeft);
-            MenuUI.Place(_bmCrateResult.rectTransform, Vector2.zero, new Vector2(1f, 0.54f), new Vector2(20f, 6f), new Vector2(-16f, 0f));
-            MenuUI.Fit(_bmCrateResult, 13);
-
-            // Bottom-right quick return inside the building
-            var backIn = MenuUI.CreateButton(screen, "BACK INSIDE TO SHOP", 21, IronFaunaPalette.UiButton, IronFaunaPalette.UiSelect, IronFaunaPalette.UiText, () => SelectHubScreen(HubScreen.Shop));
-            MenuUI.Place((RectTransform)backIn.transform, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-380f, 32f), new Vector2(-28f, 102f));
-
-            screen.gameObject.SetActive(false);
-        }
-
-        private void RefreshBlackMarketScreen(PilotProfile pilot)
-        {
-            if (_bmContent == null) return;
-            for (int i = _bmContent.childCount - 1; i >= 0; i--) Destroy(_bmContent.GetChild(i).gameObject);
-
-            if (_bmTabPartsBtn != null) MenuUI.SetButtonColors(_bmTabPartsBtn, !_bmShowChips ? IronFaunaPalette.ContrabandRed : IronFaunaPalette.UiButton, IronFaunaPalette.OrangeJointCore);
-            if (_bmTabChipsBtn != null) MenuUI.SetButtonColors(_bmTabChipsBtn, _bmShowChips ? IronFaunaPalette.ContrabandRed : IronFaunaPalette.UiButton, IronFaunaPalette.ContrabandRed);
-            if (_bmCrateBoxGo != null) _bmCrateBoxGo.SetActive(!_bmShowChips);
-
-            int scrap = pilot != null ? pilot.scrap : 0;
-            int lv = pilot != null ? pilot.Level : 0;
-            if (_bmHeaderLabel != null)
-            {
-                _bmHeaderLabel.text = _bmShowChips
-                    ? $"ILLEGAL COMBAT HARDWARE (VISIBLE ON MECH, REAL TRADE-OFFS)   //   LV {lv}   //   {scrap:N0} CR"
-                    : $"{BlackMarketManager.RefreshStatusText}   //   LV {lv}   //   {scrap:N0} CR";
-            }
-
-            if (_bmShowChips)
-            {
-                foreach (var chip in PilotUpgrades.Chips)
-                {
-                    var cap = chip;
-                    bool owned = pilot != null && pilot.chips != null && pilot.chips.Contains(chip.id);
-                    bool active = owned && pilot.IsChipActive(chip.id);
-                    bool lvLocked = !owned && lv < chip.minLevel;
-                    bool canBuy = !owned && !lvLocked && scrap >= chip.cost;
-
-                    var row = MenuUI.Panel(_bmContent, "Chip_" + chip.id,
-                        active ? IronFaunaPalette.WithAlpha(IronFaunaPalette.ContrabandRed, 0.30f) : IronFaunaPalette.WithAlpha(IronFaunaPalette.DarkIron, 0.94f));
-                    MenuUI.Size(row, 96f);
-
-                    var stripe = MenuUI.Panel(row.transform, "RStripe", active ? IronFaunaPalette.UiStatusGood : IronFaunaPalette.ContrabandRed);
-                    MenuUI.Place(stripe.rectTransform, Vector2.zero, new Vector2(0f, 1f), Vector2.zero, new Vector2(9f, 0f));
-
-                    string tag = owned ? (active ? " [ACTIVE]" : " [OFF]") : $" [LV {chip.minLevel}]";
-                    var title = MenuUI.Label(row.transform, chip.name + tag, 21, active ? IronFaunaPalette.HazardYellow : IronFaunaPalette.UiText, TextAnchor.MiddleLeft, FontStyle.Bold);
-                    MenuUI.Place(title.rectTransform, new Vector2(0f, 0.54f), new Vector2(0.75f, 1f), new Vector2(18f, 0f), new Vector2(-4f, -2f));
-                    MenuUI.Fit(title, 14);
-
-                    var desc = MenuUI.Label(row.transform, chip.desc, 17, IronFaunaPalette.OrangeJointCore, TextAnchor.MiddleLeft, FontStyle.Bold);
-                    MenuUI.Place(desc.rectTransform, new Vector2(0f, 0.06f), new Vector2(0.75f, 0.54f), new Vector2(18f, 0f), new Vector2(-4f, 0f));
-                    MenuUI.Fit(desc, 12);
-
-                    string bLbl = owned ? (active ? "TURN OFF" : "TURN ON") : (lvLocked ? $"LV {chip.minLevel}" : $"BUY {chip.cost}");
-                    Color bCol = owned ? (active ? IronFaunaPalette.UiStatusGood : IronFaunaPalette.UiButton)
-                                       : (canBuy ? IronFaunaPalette.ContrabandRed : IronFaunaPalette.UiButton);
-                    Color tCol = (owned && active) ? IronFaunaPalette.DarkIron : IronFaunaPalette.UiText;
-
-                    var btn = MenuUI.CreateButton(row.transform, bLbl, 18, bCol, IronFaunaPalette.OrangeJointCore, tCol, () =>
-                    {
-                        if (pilot == null) return;
-                        if (owned)
-                        {
-                            PilotUpgrades.ToggleChip(pilot, cap.id);
-                            RebuildMech();
-                            RefreshAll();
-                        }
-                        else if (PilotUpgrades.BuyChip(pilot, cap))
-                        {
-                            RebuildMech();
-                            RefreshAll();
-                        }
-                    });
-                    btn.interactable = owned || canBuy;
-                    MenuUI.Place((RectTransform)btn.transform, new Vector2(0.77f, 0.14f), new Vector2(0.98f, 0.86f), Vector2.zero, Vector2.zero);
-                }
-                return;
-            }
-
-            if (_bmCrateBtn != null)
-                _bmCrateBtn.interactable = pilot != null && pilot.scrap >= BlackMarketManager.MysteryCrateCost;
-
-            foreach (var item in BlackMarketManager.GetStock())
-            {
-                var captured = item;
-                bool sold = BlackMarketManager.IsSold(item.uid);
-                Color rCol = item.contraband ? IronFaunaPalette.ContrabandRed : ClamshellCatalog.RarityColor(item.rarity);
-
-                var row = MenuUI.Panel(_bmContent, "BM_" + item.uid, IronFaunaPalette.WithAlpha(IronFaunaPalette.DarkIron, 0.94f));
-                MenuUI.Size(row, 102f);
-
-                var stripe = MenuUI.Panel(row.transform, "RStripe", rCol);
-                MenuUI.Place(stripe.rectTransform, Vector2.zero, new Vector2(0f, 1f), Vector2.zero, new Vector2(9f, 0f));
-
-                var title = MenuUI.Label(row.transform, item.DisplayTitle, 21, rCol, TextAnchor.MiddleLeft, FontStyle.Bold);
-                MenuUI.Place(title.rectTransform, new Vector2(0f, 0.54f), new Vector2(0.75f, 1f), new Vector2(18f, 0f), new Vector2(-4f, -2f));
-                MenuUI.Fit(title, 14);
-
-                var stats = MenuUI.Label(row.transform, $"{item.CompactStats}  //  Q:{item.qualityPercent}%  //  {FormatAffixes(item).Replace("\n", " | ")}", 17, IronFaunaPalette.UiText, TextAnchor.MiddleLeft, FontStyle.Bold);
-                MenuUI.Place(stats.rectTransform, new Vector2(0f, 0.06f), new Vector2(0.75f, 0.54f), new Vector2(18f, 0f), new Vector2(-4f, 0f));
-                MenuUI.Fit(stats, 12);
-
-                int reqLv = ClamshellCatalog.RequiredLevel(item.rarity);
-                bool lvLocked = pilot != null && pilot.Level < reqLv;
-                string buyLabel = sold ? "SOLD" : (lvLocked ? $"LV {reqLv}" : $"BUY {item.valueScrap}");
-                var buyBtn = MenuUI.CreateButton(row.transform, buyLabel, 18,
-                    (sold || lvLocked) ? IronFaunaPalette.UiButton : IronFaunaPalette.ContrabandRed, IronFaunaPalette.OrangeJointCore, IronFaunaPalette.UiText, () =>
-                    {
-                        if (BlackMarketManager.BuyContraband(pilot, captured))
-                        {
-                            _loadout.Set(captured.slot, captured.set);
-                            if (_bmCrateResult != null) { _bmCrateResult.text = $"BOUGHT & EQUIPPED: {captured.DisplayTitle}  ({captured.CompactStats})"; _bmCrateResult.color = rCol; }
-                            Changed();
-                        }
-                    });
-                buyBtn.interactable = !sold && !lvLocked && pilot != null && pilot.scrap >= item.valueScrap;
-                MenuUI.Place((RectTransform)buyBtn.transform, new Vector2(0.77f, 0.14f), new Vector2(0.98f, 0.86f), Vector2.zero, Vector2.zero);
-            }
-        }
+        // ------------------------------------------------------------------ 4. COACH STUDIO: see IronFaunaMenuCoachShop.cs (coach shop, identity, pilot upgrades)
 
         // ------------------------------------------------------------------ 6. SHOP SCREEN: UNIFIED SLOT PART BROWSER (3 WEIGHT TIERS + COLOR-CODED FRONT/BACK)
         private void BuildUnifiedSlotStorePage(Transform pages, Tab tab, SlotRow[] rows)
@@ -1757,11 +1464,32 @@ namespace IronFauna.Menu
                 {
                     if (kv.Value == null) continue;
                     bool active = kv.Key == _shopWeightTier;
+                    bool tierUnlocked = LeagueProgression.IsWeightTierUnlocked(pilot, (int)kv.Key);
                     Color tc = ClamshellCatalog.WeightTierColor(kv.Key);
-                    Color idleBg = IronFaunaPalette.Lerp(IronFaunaPalette.DarkIron, tc, 0.16f);
-                    MenuUI.SetButtonColors(kv.Value, active ? tc : idleBg, tc);
                     var tt = kv.Value.GetComponentInChildren<Text>();
-                    if (tt != null) tt.color = active ? IronFaunaPalette.DarkIron : IronFaunaPalette.UiText;
+                    string tName = ClamshellCatalog.WeightTierLabel(kv.Key);
+                    if (tierUnlocked)
+                    {
+                        Color idleBg = IronFaunaPalette.Lerp(IronFaunaPalette.DarkIron, tc, 0.16f);
+                        MenuUI.SetButtonColors(kv.Value, active ? tc : idleBg, tc);
+                        if (tt != null)
+                        {
+                            tt.text = tName + " TIER";
+                            tt.color = active ? IronFaunaPalette.DarkIron : IronFaunaPalette.UiText;
+                        }
+                    }
+                    else
+                    {
+                        Color lockBg = active
+                            ? IronFaunaPalette.Lerp(IronFaunaPalette.UiPanel, IronFaunaPalette.ContrabandRed, 0.30f)
+                            : IronFaunaPalette.UiPanel;
+                        MenuUI.SetButtonColors(kv.Value, lockBg, IronFaunaPalette.ContrabandRed);
+                        if (tt != null)
+                        {
+                            tt.text = tName + " [LOCKED]";
+                            tt.color = active ? IronFaunaPalette.ContrabandRed : IronFaunaPalette.UiStatusBad;
+                        }
+                    }
                 }
             }
 
@@ -1773,6 +1501,7 @@ namespace IronFauna.Menu
                 badgeTxt.color = IronFaunaPalette.DarkIron;
             }
 
+            bool activeTierUnlocked = LeagueProgression.IsWeightTierUnlocked(pilot, (int)_shopWeightTier);
             if (_slotStoreHeaders.TryGetValue(_tab, out var hdr) && hdr != null)
             {
                 int cr = pilot != null ? pilot.scrap : 0;
@@ -1780,10 +1509,27 @@ namespace IronFauna.Menu
                 string maxTier = ClamshellCatalog.RarityLabel(LeagueProgression.MaxUnlockedRarity(pilot));
                 string slotNice = slot.ToString().ToUpperInvariant().Replace("FRONT", " FRONT").Replace("BACK", " BACK");
                 string wLabel = ClamshellCatalog.WeightTierLabel(_shopWeightTier);
-                hdr.text = $"{slotNice}  //  {wLabel}  //  {curLeague.shortCode} (UP TO {maxTier})  //  {cr:N0} CR";
+                string tierState = activeTierUnlocked ? wLabel : $"{wLabel} [LOCKED]";
+                hdr.text = $"{slotNice}  //  {tierState}  //  {curLeague.shortCode} (UP TO {maxTier})  //  {cr:N0} CR";
             }
 
             for (int i = content.childCount - 1; i >= 0; i--) Destroy(content.GetChild(i).gameObject);
+
+            if (!activeTierUnlocked)
+            {
+                string wLabel = ClamshellCatalog.WeightTierLabel(_shopWeightTier);
+                string gateMsg = LeagueProgression.WeightTierGateLabel(_shopWeightTier);
+                var lockCard = MenuUI.Panel(content, "TierLockedBanner", IronFaunaPalette.WithAlpha(IronFaunaPalette.ContrabandRed, 0.20f));
+                MenuUI.Size(lockCard, 78f);
+                var lStripe = MenuUI.Panel(lockCard.transform, "LockStripe", IronFaunaPalette.ContrabandRed);
+                MenuUI.Place(lStripe.rectTransform, Vector2.zero, new Vector2(0f, 1f), Vector2.zero, new Vector2(8f, 0f));
+                var lTitle = MenuUI.Label(lockCard.transform, $"{wLabel} TIER LOCKED  //  {gateMsg}", 20, IronFaunaPalette.ContrabandRed, TextAnchor.MiddleLeft, FontStyle.Bold);
+                MenuUI.Place(lTitle.rectTransform, new Vector2(0f, 0.50f), Vector2.one, new Vector2(18f, 0f), new Vector2(-12f, -4f));
+                MenuUI.Fit(lTitle, 13);
+                var lSub = MenuUI.Label(lockCard.transform, $"Win all 5 Leagues in the previous Weight Division (check LOCKER → FRAME) to unlock {wLabel} armor in the Shop.", 15, IronFaunaPalette.UiText, TextAnchor.MiddleLeft);
+                MenuUI.Place(lSub.rectTransform, Vector2.zero, new Vector2(1f, 0.50f), new Vector2(18f, 4f), new Vector2(-12f, 0f));
+                MenuUI.Fit(lSub, 11);
+            }
 
             bool isBare = _loadout.IsSlotEmpty(slot);
             var bareRow = MenuUI.Panel(content, "Item_Endoskeleton", IronFaunaPalette.WithAlpha(IronFaunaPalette.DarkIron, 0.90f));
@@ -1837,7 +1583,7 @@ namespace IronFauna.Menu
                 var stripe = MenuUI.Panel(row.transform, "RStripe", rCol);
                 MenuUI.Place(stripe.rectTransform, Vector2.zero, new Vector2(0f, 1f), Vector2.zero, new Vector2(8f, 0f));
 
-                string gateTag = !owned && lvLocked ? $" [{LeagueProgression.LeagueGateLabel(slot, capStyle)}]" : "";
+                string gateTag = !owned && lvLocked ? $" [{LeagueProgression.LeagueGateLabel(pilot, slot, capStyle)}]" : "";
                 var title = MenuUI.Label(row.transform, $"[{rTag}] {partName}{gateTag}", 21, lvLocked ? IronFaunaPalette.UiTextDim : rCol, TextAnchor.MiddleLeft, FontStyle.Bold);
                 MenuUI.Place(title.rectTransform, new Vector2(0f, 0.52f), new Vector2(0.62f, 1f), new Vector2(18f, 0f), new Vector2(-4f, -2f));
                 MenuUI.Fit(title, 14);
@@ -1888,7 +1634,7 @@ namespace IronFauna.Menu
                     }
                     else
                     {
-                        if (_saveStatus != null) _saveStatus.text = lvLocked ? $"LOCKED — {LeagueProgression.LeagueGateLabel(slot, capStyle)}" : $"NEED {cost} SCRAP";
+                        if (_saveStatus != null) _saveStatus.text = lvLocked ? $"LOCKED — {LeagueProgression.LeagueGateLabel(pilot, slot, capStyle)}" : $"NEED {cost} SCRAP";
                     }
                 });
                 actBtn.interactable = !equipped && (owned || canBuy);
@@ -1945,25 +1691,6 @@ namespace IronFauna.Menu
                 if (_saveStatus != null) _saveStatus.text = "FULL OVERHAUL COMPLETE (100% INTEGRITY)";
                 RefreshAll();
             }
-        }
-
-        private void CrackBlackMarketCrate()
-        {
-            var pilot = PilotStore.GaragePilot;
-            if (pilot == null) return;
-            var rolled = BlackMarketManager.BuyMysteryCrate(pilot);
-            if (rolled == null) return;
-            _loadout.Set(rolled.slot, rolled.set);
-            pilot.loadout.Set(rolled.slot, rolled.set);
-            pilot.equippedPartIds[(int)rolled.slot] = rolled.uid;
-            PilotStore.Save();
-            Color rCol = ClamshellCatalog.RarityColor(rolled.rarity);
-            if (_bmCrateResult != null)
-            {
-                _bmCrateResult.text = $"CRATE OPENED! {rolled.DisplayTitle}  //  {rolled.CompactStats}  //  Q:{rolled.qualityPercent}%";
-                _bmCrateResult.color = rCol;
-            }
-            Changed();
         }
 
         private void SpawnGarageWeldSparks(Color tint)

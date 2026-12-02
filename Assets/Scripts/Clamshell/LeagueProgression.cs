@@ -369,8 +369,21 @@ namespace IronFauna.Clamshell
         public static int RequiredClearedLeague(ClamshellSlot slot, ClamshellSetArchetype set) =>
             RequiredClearedLeague(ClamshellCatalog.RarityForPart(slot, set));
 
+        public static bool MeetsWeightTierForPart(PilotProfile p, ClamshellSetArchetype set) =>
+            IsWeightTierUnlocked(p, (int)ClamshellCatalog.WeightTier(set));
+
+        public static string WeightTierGateLabel(MechWeightClass wc) =>
+            wc == MechWeightClass.Medium ? "WIN LIGHT APEX" : wc == MechWeightClass.Heavy ? "WIN MID APEX" : "";
+
         public static bool MeetsLeagueForPart(PilotProfile p, ClamshellSlot slot, ClamshellSetArchetype set) =>
-            EffectiveShopClearedLeagues(p) >= RequiredClearedLeague(slot, set);
+            MeetsWeightTierForPart(p, set) && EffectiveShopClearedLeagues(p) >= RequiredClearedLeague(slot, set);
+
+        public static string LeagueGateLabel(PilotProfile p, ClamshellSlot slot, ClamshellSetArchetype set)
+        {
+            if (!MeetsWeightTierForPart(p, set))
+                return WeightTierGateLabel(ClamshellCatalog.WeightTier(set));
+            return LeagueGateLabel(slot, set);
+        }
 
         public static PartRarity MaxUnlockedRarity(PilotProfile p)
         {
