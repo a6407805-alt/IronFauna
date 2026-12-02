@@ -20,7 +20,7 @@ namespace IronFauna.Menu.Lobby
         /// <summary>Something to look at (their robot, the ring centre).</summary>
         public Transform lookAt;
 
-        private Transform _hips, _spine, _head, _shL, _elL, _shR, _elR, _thL, _knL, _thR, _knR, _tablet;
+        private Transform _body, _hips, _spine, _head, _shL, _elL, _shR, _elR, _thL, _knL, _thR, _knR, _tablet;
         private float _moodT;          // a timed reaction runs this long before falling back to the base mood
         private Mood _baseMood = Mood.Idle;
         private float _seed;
@@ -58,7 +58,8 @@ namespace IronFauna.Menu.Lobby
 
         public void RebuildLook(CoachOutfit outfit)
         {
-            if (_hips != null) Destroy(_hips.gameObject);
+            if (_body != null) Destroy(_body.gameObject);
+            else if (_hips != null) Destroy(_hips.gameObject);
             Build(outfit);
         }
 
@@ -83,6 +84,7 @@ namespace IronFauna.Menu.Lobby
             Outfit = outfit;
             _hipsY = 0.96f;
             var rig = CoachFigure.Build(transform, outfit);
+            _body = rig.body;
             _hips = rig.hips; _spine = rig.spine; _head = rig.neck;
             _shL = rig.shL; _elL = rig.elL; _shR = rig.shR; _elR = rig.elR;
             _thL = rig.thL; _knL = rig.knL; _thR = rig.thR; _knR = rig.knR;

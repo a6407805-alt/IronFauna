@@ -60,6 +60,9 @@ namespace IronFauna.Pilots
         public readonly CoachItem[] items = new CoachItem[CoachWardrobe.SlotCount];
         public Color dye, skin, accent, hair;
         public bool chrome;
+        public int body;          // 0 male, 1 female
+        public int hairStyle;     // index into CoachWardrobe.HairStyleNames(Female)
+        public bool Female => body == 1;
         public CoachItem this[CoachSlot s] => items[(int)s];
         public Color Main(CoachItem i) => i == null ? dye : i.dyeMain ? dye : i.main;
 
@@ -89,6 +92,11 @@ namespace IronFauna.Pilots
 
         public static readonly string[] SlotNames = { "HEAD", "EYES", "TOP", "OUTER", "HANDS", "LEGS", "FEET", "GEAR" };
         public static readonly string[] TierNames = { "STANDARD", "PRO", "ELITE", "LEGENDARY" };
+        public static readonly string[] BodyNames = { "MALE", "FEMALE" };
+        public const int HairStyleCount = 3;
+        private static readonly string[] MaleHair = { "CREW CUT", "BUZZ CUT", "SLICKED BACK" };
+        private static readonly string[] FemaleHair = { "PONYTAIL", "BOB", "SHOULDER LENGTH" };
+        public static string[] HairStyleNames(bool female) => female ? FemaleHair : MaleHair;
 
         // style ids per slot (CoachFigure switches on these)
         public static class Head { public const int None = 0, Cap = 1, Beanie = 2, Snapback = 3, HardHat = 4, CyberHelm = 5, Laurel = 6, Bandana = 7; }
@@ -150,6 +158,8 @@ namespace IronFauna.Pilots
             // HEAD -----------------------------------------------------------------------------------------------
             Add("head_crewcap", "CREW CAP", CoachSlot.Head, Std, 0, 1, S(guard: 1), Head.Cap, P.WardrobeCharcoal, P.WardrobeBlack, P.HazardYellow,
                 "Six-panel cotton cap in your crew colour.", dye: true);
+            Add("head_none", "NO HEADWEAR", CoachSlot.Head, Std, 0, 1, S(), Head.None, P.WardrobeBlack, P.WardrobeBlack, P.WardrobeBlack,
+                "Show off the hair.");
             Add("head_beanie", "KNIT BEANIE", CoachSlot.Head, Std, 150, 1, S(regen: 2), Head.Beanie, P.WardrobeCharcoal, P.WardrobeCharcoal, P.WardrobeWhite,
                 "Ribbed wool, folded cuff. Keeps a cool head between rounds.", dye: true);
             Add("head_bandana", "STREET BANDANA", CoachSlot.Head, Std, 200, 1, S(speed: 1, stamina: 1), Head.Bandana, P.CrimsonFront, P.WardrobeBlack, P.WardrobeWhite,
@@ -380,15 +390,19 @@ namespace IronFauna.Pilots
             Ensure(p);
             for (int s = 0; s < SlotCount; s++) o.items[s] = Worn(p, (CoachSlot)s);
             if (tryOn != null) o.items[(int)tryOn.slot] = tryOn;
-            Colours(o, p.coachSuit, p.coachSkin, p.coachAccent);
+            Colours(o, p.coachSuit, p.coachSkin, p.coachAccent, p.coachHairColor);
+            o.body = p.coachBody == 1 ? 1 : 0;
+            o.hairStyle = Mathf.Abs(p.coachHairStyle) % HairStyleCount;
             return o;
         }
 
-        public static CoachOutfit Default(int suit, int skin, int accent)
+        public static CoachOutfit Default(int suit, int skin, int accent, int body = 0, int hairStyle = 0, int hairColor = 0)
         {
             var o = new CoachOutfit();
             for (int s = 0; s < SlotCount; s++) o.items[s] = Starter((CoachSlot)s);
-            Colours(o, suit, skin, accent);
+            Colours(o, suit, skin, accent, hairColor);
+            o.body = body == 1 ? 1 : 0;
+            o.hairStyle = Mathf.Abs(hairStyle) % HairStyleCount;
             return o;
         }
 
@@ -419,16 +433,29 @@ namespace IronFauna.Pilots
                 int pick = Mathf.Min(pool.Count - 1, (int)(Math.Pow(rng.NextDouble(), 1.6) * pool.Count));
                 o.items[s] = pool.Count > 0 ? pool[Mathf.Max(0, pick)] : Starter((CoachSlot)s);
             }
-            Colours(o, rng.Next(P.CoachSuits.Length), rng.Next(4), rng.Next(P.CoachAccents.Length));
+            int skinI = rng.Next(4);
+            // natural hair most of the time; the odd dyed punk
+            int hairC = rng.NextDouble() < 0.5 ? 0 : 1 + (rng.NextDouble() < 0.85 ? rng.Next(7) : 7 + rng.Next(2));
+            Colours(o, rng.Next(P.CoachSuits.Length), skinI, rng.Next(P.CoachAccents.Length), hairC);
+            o.body = rng.NextDouble() < 0.42 ? 1 : 0;
+            o.hairStyle = rng.Next(HairStyleCount);
             return o;
         }
 
-        private static void Colours(CoachOutfit o, int suit, int skin, int accent)
+        /// <summary>The colour a pilot's hair setting gives (0 = match the skin tone).</summary>
+        public static Color HairColor(int skin, int hairColor)
+        {
+            int si = Mathf.Abs(skin) % P.CoachSkins.Length;
+            if (hairColor <= 0 || si == 4) return P.CoachHair[Mathf.Min(si, P.CoachHair.Length - 1)];
+            return P.CoachHairColors[(hairColor - 1) % P.CoachHairColors.Length];
+        }
+
+        private static void Colours(CoachOutfit o, int suit, int skin, int accent, int hairColor = 0)
         {
             int si = Mathf.Abs(skin) % P.CoachSkins.Length;
             o.dye = P.CoachSuits[Mathf.Abs(suit) % P.CoachSuits.Length];
             o.skin = P.CoachSkins[si];
-            o.hair = P.CoachHair[Mathf.Min(si, P.CoachHair.Length - 1)];
+            o.hair = HairColor(si, hairColor);
             o.accent = P.CoachAccents[Mathf.Abs(accent) % P.CoachAccents.Length];
             o.chrome = si == 4;
         }

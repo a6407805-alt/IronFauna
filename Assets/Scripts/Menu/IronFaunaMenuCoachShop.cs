@@ -346,6 +346,25 @@ namespace IronFauna.Menu
             clanField.characterLimit = 6;
             clanField.onEndEdit.AddListener(v => { pilot.clan = (v ?? "").Trim().ToUpperInvariant(); ApplyCoachLookChange(pilot); });
 
+            var body = MenuUI.CreateCycler(_coachContent, "Body",
+                () => { pilot.coachBody = pilot.coachBody == 1 ? 0 : 1; ApplyCoachLookChange(pilot); },
+                () => { pilot.coachBody = pilot.coachBody == 1 ? 0 : 1; ApplyCoachLookChange(pilot); });
+            body.Value.text = CoachWardrobe.BodyNames[pilot.coachBody == 1 ? 1 : 0];
+
+            var styles = CoachWardrobe.HairStyleNames(pilot.coachBody == 1);
+            int hs = CoachWardrobe.HairStyleCount;
+            var hair = MenuUI.CreateCycler(_coachContent, "Hairstyle",
+                () => { pilot.coachHairStyle = ((pilot.coachHairStyle - 1) % hs + hs) % hs; ApplyCoachLookChange(pilot); },
+                () => { pilot.coachHairStyle = (pilot.coachHairStyle + 1) % hs; ApplyCoachLookChange(pilot); });
+            hair.Value.text = styles[Mathf.Abs(pilot.coachHairStyle) % hs];
+
+            int hc = P.CoachHairColors.Length + 1;   // 0 = match skin
+            var hairCol = MenuUI.CreateCycler(_coachContent, "Hair colour",
+                () => { pilot.coachHairColor = ((pilot.coachHairColor - 1) % hc + hc) % hc; ApplyCoachLookChange(pilot); },
+                () => { pilot.coachHairColor = (pilot.coachHairColor + 1) % hc; ApplyCoachLookChange(pilot); });
+            int hci = Mathf.Abs(pilot.coachHairColor) % hc;
+            hairCol.Value.text = hci == 0 ? "NATURAL (MATCH SKIN)" : P.CoachHairColorNames[hci - 1];
+
             int skinCount = P.CoachSkins.Length;
             var skin = MenuUI.CreateCycler(_coachContent, "Skin / Frame",
                 () => { pilot.coachSkin = ((pilot.coachSkin - 1) % skinCount + skinCount) % skinCount; ApplyCoachLookChange(pilot); },

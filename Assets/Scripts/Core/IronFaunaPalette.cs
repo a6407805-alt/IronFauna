@@ -341,6 +341,21 @@ namespace IronFauna.Core
             new Color32(0x12, 0x0F, 0x0D, 0xFF), // Deep -> black
             new Color32(0x30, 0x34, 0x3A, 0xFF), // Chrome cyborg -> machined cap
         };
+        /// <summary>Coach hair colours picked on the IDENTITY tab (index 0 there = match the skin tone via CoachHair).</summary>
+        public static readonly Color[] CoachHairColors =
+        {
+            new Color32(0x14, 0x11, 0x0F, 0xFF), // Black
+            new Color32(0x2E, 0x1F, 0x15, 0xFF), // Dark brown
+            new Color32(0x5A, 0x36, 0x20, 0xFF), // Chestnut
+            new Color32(0x7A, 0x34, 0x1C, 0xFF), // Auburn
+            new Color32(0xB8, 0x8A, 0x4A, 0xFF), // Golden blonde
+            new Color32(0xD8, 0xCC, 0xB0, 0xFF), // Platinum
+            new Color32(0x9A, 0x9C, 0xA0, 0xFF), // Silver
+            new Color32(0x9E, 0x1E, 0x2A, 0xFF), // Dyed crimson
+            new Color32(0x1E, 0x9E, 0xB8, 0xFF), // Dyed cyan
+        };
+        public static readonly string[] CoachHairColorNames = { "BLACK", "DARK BROWN", "CHESTNUT", "AUBURN", "GOLDEN BLONDE", "PLATINUM", "SILVER", "DYED CRIMSON", "DYED CYAN" };
+        public static readonly Color EyeLash           = new Color32(0x0E, 0x0B, 0x0A, 0xFF); // #0E0B0A Lashes / liner
         /// <summary>Wardrobe tiers: STANDARD grey, PRO blue, ELITE purple, LEGENDARY gold.</summary>
         public static Color WardrobeTier(int tier) => tier <= 0 ? RarityCommon : tier == 1 ? RarityRare : tier == 2 ? RarityEpic : RarityLegendary;
 

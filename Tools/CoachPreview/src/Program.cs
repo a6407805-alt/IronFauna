@@ -22,12 +22,32 @@ public static class Program
         Export("syndicate", Outfit(1, 4, 5, "head_beanie", "eyes_oracle", "top_leather", "outer_trench", "hands_work", "legs_cargo", "feet_work", "gear_stopwatch"));
         Export("bomber", Outfit(4, 2, 0, "head_bandana", "eyes_specs", "top_track", "outer_bomber", "hands_bare", "legs_cargo", "feet_work", "gear_headset"));
         Export("vest", Outfit(6, 1, 1, "head_crewcap", "eyes_none", "top_tee", "outer_vest", "hands_work", "legs_cargo", "feet_work", "gear_none"));
+        { var m = Outfit(3, 1, 0, "head_none", "eyes_none", "top_track", "outer_none", "hands_wraps", "legs_track", "feet_sneakers", "gear_stopwatch"); m.hairStyle = 2; Export("m_slick", m); }
+        { var m = Outfit(0, 3, 2, "head_none", "eyes_aviators", "top_tee", "outer_harness", "hands_work", "legs_cargo", "feet_combat", "gear_none"); m.hairStyle = 1; Export("m_buzz", m); }
+        Export("f_starter", Fem(CoachWardrobe.Default(1, 0, 2), 0, 4));
+        Export("f_bob", Fem(Outfit(7, 2, 1, "head_none", "eyes_aviators", "top_leather", "outer_none", "hands_fingerless", "legs_jeans", "feet_hightops", "gear_chain"), 1, 2));
+        Export("f_long", Fem(Outfit(5, 3, 3, "head_none", "eyes_none", "top_track", "outer_bomber", "hands_bare", "legs_track", "feet_sneakers", "gear_headset"), 2, 0));
+        Export("f_neon", Fem(Outfit(5, 1, 1, "head_cyberhelm", "eyes_arvisor", "top_techweave", "outer_techarmor", "hands_bare", "legs_track", "feet_hightops", "gear_drone"), 0, 9));
+        Export("f_champ", Fem(Outfit(2, 1, 3, "head_laurel", "top_tee", "outer_robe", "hands_wraps", "legs_shorts", "feet_goldkicks", "gear_belt"), 0, 5));
+        Export("f_foundry", Fem(Outfit(3, 0, 4, "head_hardhat", "eyes_goggles", "top_thermal", "outer_harness", "hands_gauntlets", "legs_armor", "feet_combat", "gear_clipboard"), 1, 3));
+        Export("f_trench", Fem(Outfit(1, 2, 5, "head_beanie", "eyes_specs", "top_hoodie", "outer_trench", "hands_work", "legs_cargo", "feet_work", "gear_stopwatch"), 2, 6));
     }
 
     static CoachOutfit Outfit(int suit, int skin, int accent, params string[] ids)
     {
         var o = CoachWardrobe.Default(suit, skin, accent);
-        foreach (var id in ids) { var it = CoachWardrobe.Get(id); if (it == null) throw new Exception("no item " + id); o.items[(int)it.slot] = it; }
+        foreach (var id in ids)
+        {
+            if (id == "head_none_x") { o.items[(int)CoachSlot.Head] = null; continue; }
+            var it = CoachWardrobe.Get(id); if (it == null) throw new Exception("no item " + id); o.items[(int)it.slot] = it;
+        }
+        return o;
+    }
+
+    static CoachOutfit Fem(CoachOutfit o, int hairStyle, int hairColor)
+    {
+        o.body = 1; o.hairStyle = hairStyle;
+        o.hair = CoachWardrobe.HairColor(0, hairColor);
         return o;
     }
 

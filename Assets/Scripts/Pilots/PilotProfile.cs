@@ -52,6 +52,9 @@ namespace IronFauna.Pilots
         public int coachEyewear;        // IronFaunaPalette.CoachEyewearNames index
         public int coachGear;           // IronFaunaPalette.CoachGearNames index
         public int coachAccent;         // IronFaunaPalette.CoachAccents index
+        public int coachBody;           // 0 = male, 1 = female coach figure
+        public int coachHairStyle;      // CoachWardrobe.HairStyleNames(female) index
+        public int coachHairColor;      // 0 = match skin, else IronFaunaPalette.CoachHairColors[i - 1]
         // Coach shop (CoachWardrobe): owned item ids and the id worn in each CoachSlot
         public List<string> coachOwned = new List<string>();
         public string[] coachWear = new string[CoachWardrobe.SlotCount];

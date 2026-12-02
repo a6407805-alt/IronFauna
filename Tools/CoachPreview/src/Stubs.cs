@@ -5,7 +5,7 @@ namespace IronFauna.Pilots
 {
     public class PilotProfile
     {
-        public int scrap, xp, coachSuit, coachSkin, coachAccent;
+        public int scrap, xp, coachSuit, coachSkin, coachAccent, coachBody, coachHairStyle, coachHairColor;
         public List<string> coachOwned = new List<string>();
         public string[] coachWear = new string[CoachWardrobe.SlotCount];
         public int Level => 10;

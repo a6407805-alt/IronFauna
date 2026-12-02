@@ -12,7 +12,7 @@ namespace IronFauna.Menu.Lobby
     public sealed class CoachRig
     {
         /// <summary>neck = the joint the head turns on (old "Neck"/_head); head = the skull centre for head-worn gear.</summary>
-        public Transform hips, spine, neck, head, shL, elL, shR, elR, thL, knL, thR, knR, tablet, handR;
+        public Transform body, hips, spine, neck, head, shL, elL, shR, elR, thL, knL, thR, knR, tablet, handR;
     }
 
     /// <summary>
@@ -30,7 +30,7 @@ namespace IronFauna.Menu.Lobby
         private const int Seg = 22;
 
         // body profiles: (axis position, half-width X, half-depth Z, forward offset Z)
-        private static readonly Vector4[] TorsoK =
+        private static readonly Vector4[] TorsoM =
         {
             new Vector4(-0.03f, 0.150f, 0.112f, 0.000f), new Vector4(0.06f, 0.145f, 0.108f, 0.004f), new Vector4(0.16f, 0.152f, 0.113f, 0.010f),
             new Vector4(0.28f, 0.164f, 0.124f, 0.016f), new Vector4(0.38f, 0.170f, 0.124f, 0.012f), new Vector4(0.45f, 0.172f, 0.116f, 0.004f),
@@ -38,7 +38,7 @@ namespace IronFauna.Menu.Lobby
             new Vector4(0.570f, 0.070f, 0.064f, -0.004f),
         };
         /// <summary>Jackets and hoodies hang over the waistband.</summary>
-        private static readonly Vector4[] TorsoLongK =
+        private static readonly Vector4[] TorsoLongM =
         {
             new Vector4(-0.12f, 0.190f, 0.136f, 0.008f), new Vector4(-0.04f, 0.186f, 0.134f, 0.008f), new Vector4(0.06f, 0.168f, 0.120f, 0.008f),
             new Vector4(0.16f, 0.156f, 0.115f, 0.010f),
@@ -46,26 +46,26 @@ namespace IronFauna.Menu.Lobby
             new Vector4(0.505f, 0.158f, 0.100f, -0.004f), new Vector4(0.537f, 0.118f, 0.082f, -0.006f), new Vector4(0.557f, 0.086f, 0.070f, -0.005f),
             new Vector4(0.570f, 0.070f, 0.064f, -0.004f),
         };
-        private static readonly Vector4[] PelvisK =
+        private static readonly Vector4[] PelvisM =
         {
             new Vector4(-0.142f, 0.030f, 0.030f, 0f), new Vector4(-0.128f, 0.085f, 0.078f, 0.002f), new Vector4(-0.098f, 0.135f, 0.102f, 0.004f), new Vector4(-0.06f, 0.166f, 0.112f, 0.005f),
             new Vector4(0.00f, 0.172f, 0.118f, 0.008f), new Vector4(0.06f, 0.164f, 0.115f, 0.006f), new Vector4(0.12f, 0.155f, 0.113f, 0.004f),
         };
-        private static readonly Vector4[] NeckK =
+        private static readonly Vector4[] NeckM =
         {
             new Vector4(-0.07f, 0.076f, 0.072f, -0.006f), new Vector4(0.0f, 0.063f, 0.063f, 0f), new Vector4(0.08f, 0.057f, 0.059f, 0.006f),
         };
-        private static readonly Vector4[] UpperArmK =
+        private static readonly Vector4[] UpperArmM =
         {
             new Vector4(0.035f, 0.050f, 0.055f, 0f), new Vector4(-0.015f, 0.061f, 0.063f, 0.003f), new Vector4(-0.08f, 0.055f, 0.057f, 0.004f),
             new Vector4(-0.17f, 0.050f, 0.052f, 0.002f), new Vector4(-0.26f, 0.044f, 0.045f, 0f), new Vector4(-0.305f, 0.042f, 0.044f, 0f),
         };
-        private static readonly Vector4[] ForearmK =
+        private static readonly Vector4[] ForearmM =
         {
             new Vector4(0.025f, 0.044f, 0.046f, 0f), new Vector4(-0.05f, 0.050f, 0.050f, 0.003f), new Vector4(-0.14f, 0.042f, 0.041f, 0.002f),
             new Vector4(-0.235f, 0.028f, 0.034f, 0f), new Vector4(-0.255f, 0.026f, 0.032f, 0f),
         };
-        private static readonly Vector4[] WideCuffK =
+        private static readonly Vector4[] WideCuffM =
         {
             new Vector4(0.025f, 0.044f, 0.046f, 0f), new Vector4(-0.08f, 0.054f, 0.054f, 0.002f), new Vector4(-0.2f, 0.06f, 0.06f, 0f), new Vector4(-0.235f, 0.064f, 0.064f, 0f),
         };
@@ -74,12 +74,12 @@ namespace IronFauna.Menu.Lobby
             new Vector4(-0.245f, 0.021f, 0.031f, 0f), new Vector4(-0.27f, 0.019f, 0.040f, 0.002f), new Vector4(-0.305f, 0.018f, 0.044f, 0.004f),
             new Vector4(-0.335f, 0.016f, 0.042f, 0.006f), new Vector4(-0.345f, 0.013f, 0.036f, 0.006f),
         };
-        private static readonly Vector4[] ThighK =
+        private static readonly Vector4[] ThighM =
         {
             new Vector4(0.07f, 0.078f, 0.088f, 0.006f), new Vector4(0.0f, 0.088f, 0.096f, 0.010f), new Vector4(-0.12f, 0.081f, 0.088f, 0.011f),
             new Vector4(-0.29f, 0.065f, 0.071f, 0.006f), new Vector4(-0.40f, 0.055f, 0.059f, 0.004f), new Vector4(-0.455f, 0.052f, 0.057f, 0.006f),
         };
-        private static readonly Vector4[] ShinK =
+        private static readonly Vector4[] ShinM =
         {
             new Vector4(0.03f, 0.052f, 0.058f, 0.006f), new Vector4(-0.05f, 0.055f, 0.062f, -0.004f), new Vector4(-0.13f, 0.057f, 0.066f, -0.010f),
             new Vector4(-0.25f, 0.046f, 0.050f, -0.004f), new Vector4(-0.35f, 0.037f, 0.040f, 0f), new Vector4(-0.405f, 0.035f, 0.040f, 0f),
@@ -90,6 +90,71 @@ namespace IronFauna.Menu.Lobby
             new Vector4(0.060f, 0.050f, 0.038f, -0.438f), new Vector4(0.120f, 0.047f, 0.031f, -0.445f), new Vector4(0.165f, 0.036f, 0.024f, -0.449f),
             new Vector4(0.185f, 0.018f, 0.013f, -0.452f),
         };
+
+        // female body (owner 2026-12-01: "need male and female"): narrower shoulders and waist, wider hips, bust (see Bust)
+        private static readonly Vector4[] TorsoF =
+        {
+            new Vector4(-0.03f, 0.156f, 0.110f, 0.004f), new Vector4(0.06f, 0.128f, 0.097f, 0.006f), new Vector4(0.15f, 0.120f, 0.093f, 0.010f),
+            new Vector4(0.25f, 0.132f, 0.100f, 0.014f), new Vector4(0.33f, 0.140f, 0.104f, 0.016f), new Vector4(0.41f, 0.148f, 0.102f, 0.010f),
+            new Vector4(0.455f, 0.150f, 0.096f, 0.004f), new Vector4(0.492f, 0.138f, 0.086f, -0.004f), new Vector4(0.522f, 0.100f, 0.070f, -0.006f),
+            new Vector4(0.542f, 0.072f, 0.059f, -0.005f), new Vector4(0.556f, 0.058f, 0.054f, -0.004f),
+        };
+        private static readonly Vector4[] TorsoLongF =
+        {
+            new Vector4(-0.12f, 0.198f, 0.134f, 0.008f), new Vector4(-0.04f, 0.192f, 0.130f, 0.008f), new Vector4(0.06f, 0.150f, 0.110f, 0.008f),
+            new Vector4(0.15f, 0.128f, 0.100f, 0.010f),
+            new Vector4(0.25f, 0.132f, 0.100f, 0.014f), new Vector4(0.33f, 0.140f, 0.104f, 0.016f), new Vector4(0.41f, 0.148f, 0.102f, 0.010f),
+            new Vector4(0.455f, 0.150f, 0.096f, 0.004f), new Vector4(0.492f, 0.138f, 0.086f, -0.004f), new Vector4(0.522f, 0.100f, 0.070f, -0.006f),
+            new Vector4(0.542f, 0.072f, 0.059f, -0.005f), new Vector4(0.556f, 0.058f, 0.054f, -0.004f),
+        };
+        private static readonly Vector4[] PelvisF =
+        {
+            new Vector4(-0.142f, 0.030f, 0.030f, 0f), new Vector4(-0.128f, 0.092f, 0.080f, 0.002f), new Vector4(-0.098f, 0.148f, 0.105f, 0.004f), new Vector4(-0.06f, 0.178f, 0.116f, 0.006f),
+            new Vector4(0.00f, 0.180f, 0.118f, 0.008f), new Vector4(0.06f, 0.163f, 0.110f, 0.006f), new Vector4(0.12f, 0.140f, 0.100f, 0.006f),
+        };
+        private static readonly Vector4[] ThighF =
+        {
+            new Vector4(0.07f, 0.086f, 0.092f, 0.006f), new Vector4(0.0f, 0.094f, 0.100f, 0.010f), new Vector4(-0.12f, 0.082f, 0.088f, 0.011f),
+            new Vector4(-0.29f, 0.061f, 0.066f, 0.006f), new Vector4(-0.40f, 0.050f, 0.054f, 0.004f), new Vector4(-0.455f, 0.047f, 0.052f, 0.006f),
+        };
+        private static readonly Vector4[] NeckF = Scaled(NeckM, 0.86f), UpperArmF = Scaled(UpperArmM, 0.86f), ForearmF = Scaled(ForearmM, 0.86f),
+                                          WideCuffF = Scaled(WideCuffM, 0.9f), ShinF = Scaled(ShinM, 0.9f);
+
+        private static Vector4[] Scaled(Vector4[] k, float s)
+        {
+            var o = new Vector4[k.Length];
+            for (int i = 0; i < k.Length; i++) o[i] = new Vector4(k[i].x, k[i].y * s, k[i].z * s, k[i].w * s);
+            return o;
+        }
+
+        // the profiles the current build uses (Build is not re-entrant; SetBody picks the set)
+        private static Vector4[] TorsoK = TorsoM, TorsoLongK = TorsoLongM, PelvisK = PelvisM, NeckK = NeckM, UpperArmK = UpperArmM,
+                                 ForearmK = ForearmM, WideCuffK = WideCuffM, ThighK = ThighM, ShinK = ShinM;
+        private static bool _female;
+        private static string _bk = "M";                       // body key appended to cached body-shaped meshes
+        private static float _armS = 1f, _legS = 1f, _ns = 1f;  // arm / leg / neck-and-collar scale vs the male figure
+
+        private static void SetBody(bool female)
+        {
+            _female = female;
+            _bk = female ? "F" : "M";
+            TorsoK = female ? TorsoF : TorsoM; TorsoLongK = female ? TorsoLongF : TorsoLongM; PelvisK = female ? PelvisF : PelvisM;
+            NeckK = female ? NeckF : NeckM; UpperArmK = female ? UpperArmF : UpperArmM; ForearmK = female ? ForearmF : ForearmM;
+            WideCuffK = female ? WideCuffF : WideCuffM; ThighK = female ? ThighF : ThighM; ShinK = female ? ShinF : ShinM;
+            _armS = female ? 0.86f : 1f;
+            _legS = female ? 0.92f : 1f;
+            _ns = female ? 0.87f : 1f;
+        }
+
+        /// <summary>Female chest: two soft lobes added to the front of the torso (and every layer worn over it).</summary>
+        private static float Bust(float x, float y)
+        {
+            if (!_female) return 0f;
+            float u = (Mathf.Abs(x) - 0.056f) / 0.047f, v = (y - 0.33f) / 0.058f;
+            return 0.023f * Mathf.Exp(-(u * u + v * v));
+        }
+
+        private static bool IsTorso(Vector4[] k) => k == TorsoK || k == TorsoLongK;
         private const float TorsoN = 2.5f, PelvisN = 2.4f;
 
         // ------------------------------------------------------------------ piece batching
@@ -100,18 +165,24 @@ namespace IronFauna.Menu.Lobby
         public static CoachRig Build(Transform root, CoachOutfit o)
         {
             Pieces.Clear();
+            SetBody(o.Female);
             var rig = new CoachRig();
-            rig.hips = J(root, "Hips", new Vector3(0f, 0.96f, 0f));
+            // the whole figure hangs under one body root: a female coach is built at 95.5% scale (soles stay on y = 0)
+            rig.body = J(root, o.Female ? "CoachBodyF" : "CoachBodyM", Vector3.zero);
+            rig.body.localScale = Vector3.one * (o.Female ? 0.955f : 1f);
+            float shX = o.Female ? 0.172f : 0.2f, shY = o.Female ? 0.452f : 0.47f, hipX = o.Female ? 0.09f : 0.095f;
+            rig.hips = J(rig.body, "Hips", new Vector3(0f, 0.96f, 0f));
             rig.spine = J(rig.hips, "Spine", new Vector3(0f, 0.06f, 0f));
             rig.neck = J(rig.spine, "Neck", new Vector3(0f, 0.58f, 0f));
-            rig.head = J(rig.neck, "HeadCenter", new Vector3(0f, 0.155f, 0.014f));
-            rig.shL = J(rig.spine, "ShoulderL", new Vector3(-0.2f, 0.47f, 0f));
+            rig.head = J(rig.neck, "HeadCenter", new Vector3(0f, o.Female ? 0.148f : 0.155f, 0.014f));
+            if (o.Female) rig.head.localScale = Vector3.one * 0.94f;   // smaller head: hats and glasses scale with it
+            rig.shL = J(rig.spine, "ShoulderL", new Vector3(-shX, shY, 0f));
             rig.elL = J(rig.shL, "ElbowL", new Vector3(0f, -0.30f, 0f));
-            rig.shR = J(rig.spine, "ShoulderR", new Vector3(0.2f, 0.47f, 0f));
+            rig.shR = J(rig.spine, "ShoulderR", new Vector3(shX, shY, 0f));
             rig.elR = J(rig.shR, "ElbowR", new Vector3(0f, -0.30f, 0f));
-            rig.thL = J(rig.hips, "HipL", new Vector3(-0.095f, -0.04f, 0f));
+            rig.thL = J(rig.hips, "HipL", new Vector3(-hipX, -0.04f, 0f));
             rig.knL = J(rig.thL, "KneeL", new Vector3(0f, -0.44f, 0f));
-            rig.thR = J(rig.hips, "HipR", new Vector3(0.095f, -0.04f, 0f));
+            rig.thR = J(rig.hips, "HipR", new Vector3(hipX, -0.04f, 0f));
             rig.knR = J(rig.thR, "KneeR", new Vector3(0f, -0.44f, 0f));
             rig.handR = J(rig.elR, "HandR", new Vector3(0f, -0.30f, 0f));
 
@@ -198,7 +269,7 @@ namespace IronFauna.Menu.Lobby
             var v = Interp(k, y);
             float a = v.y + grow, b = v.z + grow;
             float t = Mathf.Clamp01(Mathf.Abs(x) / a);
-            return v.w + b * Mathf.Pow(1f - Mathf.Pow(t, n), 1f / n);
+            return v.w + b * Mathf.Pow(1f - Mathf.Pow(t, n), 1f / n) + (IsTorso(k) ? Bust(x, y) : 0f);
         }
 
         private static float BackZ(Vector4[] k, float y, float x, float grow, float n)
@@ -225,7 +296,9 @@ namespace IronFauna.Menu.Lobby
 
         /// <summary>A loft of a profile clipped to [yFrom, yTo], grown outward by <paramref name="grow"/>.</summary>
         private static Mesh LoftY(string key, Vector4[] k, float grow, float n = 2f, float yFrom = float.NegativeInfinity, float yTo = float.PositiveInfinity, bool capS = true, bool capE = true)
-            => CoachMesh.Cached($"{key}_{grow:0.0000}_{n:0.0}_{yFrom:0.000}_{yTo:0.000}_{capS}{capE}", () =>
+        {
+            bool bust = _female && IsTorso(k);
+            return CoachMesh.Cached($"{key}{_bk}_{grow:0.0000}_{n:0.0}_{yFrom:0.000}_{yTo:0.000}_{capS}{capE}", () =>
             {
                 var keys = new List<Vector4>();
                 float lo = Mathf.Min(k[0].x, k[k.Length - 1].x), hi = Mathf.Max(k[0].x, k[k.Length - 1].x);
@@ -234,8 +307,11 @@ namespace IronFauna.Menu.Lobby
                 keys.Add(Interp(k, from));
                 keys.Add(Interp(k, to));
                 keys.Sort((a, b) => a.x.CompareTo(b.x));
-                return CoachMesh.Loft(CoachMesh.Profile(keys.ToArray(), 4, n, 0f, false, grow), Seg, false, capS, capE);
+                System.Func<Vector3, Vector3> deform = null;
+                if (bust) deform = v => { if (v.z > 0f) v.z += Bust(v.x, v.y); return v; };
+                return CoachMesh.Loft(CoachMesh.Profile(keys.ToArray(), bust ? 6 : 4, n, 0f, false, grow), Seg, false, capS, capE, deform);
             });
+        }
 
         private static Mesh Ell(Vector3 r, int lat = 12, int lon = 18) => CoachMesh.Cached($"ell_{r.x:0.0000}_{r.y:0.0000}_{r.z:0.0000}_{lat}_{lon}", () => CoachMesh.Ellipsoid(r, lat, lon));
         private static Mesh Box(Vector3 s, float bevel) => CoachMesh.Cached($"rbox_{s.x:0.0000}_{s.y:0.0000}_{s.z:0.0000}_{bevel:0.0000}", () => CoachMesh.RoundBox(s, bevel));
@@ -260,6 +336,13 @@ namespace IronFauna.Menu.Lobby
                 var v = Interp(k, Mathf.Lerp(y0, y1, i / 6f));
                 a = Mathf.Max(a, v.y); b = Mathf.Max(b, v.z); w += v.w / 7f;
             }
+            if (IsTorso(k) && _female)
+            {
+                // reach over the chest: push the front out by the bust height, keep the back where it is
+                float bm = 0f;
+                for (int i = 0; i <= 6; i++) bm = Mathf.Max(bm, Bust(0.056f, Mathf.Lerp(y0, y1, i / 6f)));
+                w += bm * 0.45f; b += bm * 0.45f;
+            }
             Part(t, name, Ring(a + grow + thick, b + grow + thick, y0, y1, thick, flare, phi0, phi1, n), m, new Vector3(0f, 0f, w));
         }
 
@@ -280,14 +363,14 @@ namespace IronFauna.Menu.Lobby
             {
                 Part(sh, "UpperArm", LoftY("uarm", UpperArmK, 0f), skin);
                 Part(el, "Forearm", LoftY("farm", ForearmK, 0f, 2.2f), skin);
-                Part(sh, "Deltoid", Ell(new Vector3(0.056f, 0.05f, 0.058f)), skin, new Vector3(0f, -0.01f, 0f));
-                Part(el, "Elbow", Ell(new Vector3(0.044f, 0.044f, 0.046f)), skin, new Vector3(0f, 0f, -0.004f));
+                Part(sh, "Deltoid", Ell(new Vector3(0.056f, 0.05f, 0.058f)), skin, new Vector3(0f, -0.01f, 0f), null, Vector3.one * _armS);
+                Part(el, "Elbow", Ell(new Vector3(0.044f, 0.044f, 0.046f)), skin, new Vector3(0f, 0f, -0.004f), null, Vector3.one * _armS);
             }
             foreach (var (th, kn) in new[] { (rig.thL, rig.knL), (rig.thR, rig.knR) })
             {
                 Part(th, "Thigh", LoftY("thigh", ThighK, 0f), skin);
                 Part(kn, "Shin", LoftY("shin", ShinK, 0f), skin);
-                Part(kn, "Knee", Ell(new Vector3(0.05f, 0.05f, 0.054f)), skin, new Vector3(0f, 0.005f, 0.008f));
+                Part(kn, "Knee", Ell(new Vector3(0.05f, 0.05f, 0.054f)), skin, new Vector3(0f, 0.005f, 0.008f), null, Vector3.one * _legS);
             }
         }
 
@@ -295,19 +378,22 @@ namespace IronFauna.Menu.Lobby
         {
             var h = rig.head;
             var skin = SkinMat(o);
-            var mesh = CoachMesh.Cached("head_v3", () => CoachMesh.Ellipsoid(new Vector3(0.092f, 0.118f, 0.104f), 24, 32, v =>
+            bool fem = o.Female;
+            // female: softer tapered jaw, small chin, almost no brow ridge, a touch more cheekbone
+            float jaw = fem ? 0.21f : 0.13f, chin = fem ? 0.007f : 0.012f, brow = fem ? 0.0015f : 0.0045f, cheek = fem ? 1.04f : 1.03f;
+            var mesh = CoachMesh.Cached(fem ? "head_f1" : "head_v3", () => CoachMesh.Ellipsoid(new Vector3(0.092f, 0.118f, 0.104f), 24, 32, v =>
             {
                 float ny = v.y / 0.118f;
                 if (ny < 0f)
                 {
                     float k = -ny;
-                    v.x *= 1f - 0.13f * k * k;                                              // jaw taper (square coach jaw)
+                    v.x *= 1f - jaw * k * k;                                                // jaw taper
                     v.z *= v.z > 0f ? 1f - 0.05f * k : 1f - 0.28f * k;                    // flat nape
-                    if (v.z > 0f && ny < -0.55f) v.z += 0.012f * Mathf.InverseLerp(-0.55f, -0.95f, ny);   // chin
+                    if (v.z > 0f && ny < -0.55f) v.z += chin * Mathf.InverseLerp(-0.55f, -0.95f, ny);   // chin
                 }
                 if (v.z < 0f && ny > -0.3f) v.z *= 1.06f;                                  // back of the skull
-                if (v.z > 0.05f && ny > 0.14f && ny < 0.38f) v.z += 0.0045f * Mathf.Sin(Mathf.InverseLerp(0.14f, 0.38f, ny) * Mathf.PI);   // brow ridge
-                if (v.z > 0.03f && ny > -0.32f && ny < 0.06f) v.x *= 1.03f;                // cheekbones
+                if (v.z > 0.05f && ny > 0.14f && ny < 0.38f) v.z += brow * Mathf.Sin(Mathf.InverseLerp(0.14f, 0.38f, ny) * Mathf.PI);   // brow ridge
+                if (v.z > 0.03f && ny > -0.32f && ny < 0.06f) v.x *= cheek;                // cheekbones
                 if (v.z > 0.06f)
                 {
                     float sx = (Mathf.Abs(v.x) - 0.033f) / 0.017f, sy = (ny - 0.14f) / 0.11f;
@@ -316,18 +402,20 @@ namespace IronFauna.Menu.Lobby
                 return v;
             }));
             Part(h, "Head", mesh, skin);
-            Part(h, "Nose", CoachMesh.Cached("nose_v3", () => CoachMesh.Loft(new List<CoachMesh.Ring>
+            float ns = fem ? 0.8f : 1f, nz = fem ? 0.97f : 1f;   // smaller, shorter nose
+            Part(h, "Nose", CoachMesh.Cached(fem ? "nose_f1" : "nose_v3", () => CoachMesh.Loft(new List<CoachMesh.Ring>
             {
-                new CoachMesh.Ring(new Vector3(0f, 0.02f, 0.088f), 0.006f, 0.006f),
-                new CoachMesh.Ring(new Vector3(0f, 0.0f, 0.098f), 0.0075f, 0.008f),
-                new CoachMesh.Ring(new Vector3(0f, -0.02f, 0.107f), 0.010f, 0.009f),
-                new CoachMesh.Ring(new Vector3(0f, -0.03f, 0.110f), 0.0135f, 0.009f),
-                new CoachMesh.Ring(new Vector3(0f, -0.037f, 0.104f), 0.011f, 0.006f),
-                new CoachMesh.Ring(new Vector3(0f, -0.04f, 0.095f), 0.006f, 0.004f),
+                new CoachMesh.Ring(new Vector3(0f, 0.02f, 0.088f), 0.006f * ns, 0.006f * ns),
+                new CoachMesh.Ring(new Vector3(0f, 0.0f, 0.098f * nz), 0.0075f * ns, 0.008f * ns),
+                new CoachMesh.Ring(new Vector3(0f, -0.02f, 0.107f * nz), 0.010f * ns, 0.009f * ns),
+                new CoachMesh.Ring(new Vector3(0f, -0.03f, 0.110f * nz), 0.0135f * ns, 0.009f * ns),
+                new CoachMesh.Ring(new Vector3(0f, -0.037f, 0.104f * nz), 0.011f * ns, 0.006f * ns),
+                new CoachMesh.Ring(new Vector3(0f, -0.04f, 0.095f * nz), 0.006f * ns, 0.004f * ns),
             }, 16, true, true, true)), skin);
             foreach (float sx in new[] { -1f, 1f })
             {
-                Part(h, "Ear", Ell(new Vector3(0.012f, 0.030f, 0.020f)), skin, new Vector3(sx * 0.090f, 0.0f, -0.008f), Quaternion.Euler(0f, sx * 12f, 0f));
+                Part(h, "Ear", Ell(fem ? new Vector3(0.011f, 0.027f, 0.018f) : new Vector3(0.012f, 0.030f, 0.020f)), skin, new Vector3(sx * 0.090f, 0.0f, -0.008f), Quaternion.Euler(0f, sx * 12f, 0f));
+                if (fem) Part(h, "Earring", Ell(new Vector3(0.0045f, 0.0045f, 0.0045f), 6, 10), Fab(F.Gold, P.GoldTrim), new Vector3(sx * 0.097f, -0.024f, -0.004f));
                 if (o.chrome)
                 {
                     Part(h, "Optic", Ell(new Vector3(0.014f, 0.008f, 0.006f), 8, 12), Glow(o.accent), new Vector3(sx * 0.033f, 0.017f, 0.088f));
@@ -337,19 +425,120 @@ namespace IronFauna.Menu.Lobby
                 Part(h, "Iris", Ell(new Vector3(0.0082f, 0.0082f, 0.003f), 8, 14), Fab(F.Eye, P.EyeIris), new Vector3(sx * 0.033f, 0.0155f, 0.0903f));
                 Part(h, "Pupil", Ell(new Vector3(0.0036f, 0.0036f, 0.0012f), 6, 10), Fab(F.Eye, P.EyePupil), new Vector3(sx * 0.033f, 0.0155f, 0.0929f));
                 Part(h, "Lid", Ell(new Vector3(0.0162f, 0.0075f, 0.015f), 8, 14), skin, new Vector3(sx * 0.033f, 0.0285f, 0.0775f), Quaternion.Euler(-14f, 0f, 0f));
-                Part(h, "Brow", Box(new Vector3(0.036f, 0.0085f, 0.012f), 0.003f), Fab(F.Hair, o.hair), new Vector3(sx * 0.034f, 0.043f, 0.092f), Quaternion.Euler(0f, sx * 10f, -sx * 7f));
+                if (fem)
+                {
+                    // lashes along the lid edge, flicked out at the corner; thinner arched brows
+                    Part(h, "Lash", Ell(new Vector3(0.0168f, 0.0022f, 0.0156f), 8, 14), Fab(F.Hair, P.EyeLash), new Vector3(sx * 0.033f, 0.0228f, 0.0779f), Quaternion.Euler(-14f, 0f, 0f));
+                    Part(h, "LashFlick", Box(new Vector3(0.006f, 0.0018f, 0.0025f), 0.0008f), Fab(F.Hair, P.EyeLash), new Vector3(sx * 0.0485f, 0.0245f, 0.0835f), Quaternion.Euler(0f, sx * 38f, sx * 22f));
+                    Part(h, "Brow", Box(new Vector3(0.034f, 0.0052f, 0.01f), 0.0024f), Fab(F.Hair, o.hair), new Vector3(sx * 0.034f, 0.045f, 0.0925f), Quaternion.Euler(0f, sx * 10f, -sx * 12f));
+                }
+                else Part(h, "Brow", Box(new Vector3(0.036f, 0.0085f, 0.012f), 0.003f), Fab(F.Hair, o.hair), new Vector3(sx * 0.034f, 0.043f, 0.092f), Quaternion.Euler(0f, sx * 10f, -sx * 7f));
             }
             if (!o.chrome)
             {
-                var lip = Fab(F.Skin, Shade(P.Lerp(o.skin, P.CrimsonFront, 0.13f), 0.12f));
-                Part(h, "UpperLip", Ell(new Vector3(0.02f, 0.004f, 0.0052f), 8, 14), lip, new Vector3(0f, -0.0555f, 0.0875f));
-                Part(h, "LowerLip", Ell(new Vector3(0.018f, 0.0046f, 0.0055f), 8, 14), lip, new Vector3(0f, -0.0635f, 0.0868f));
+                if (fem)
+                {
+                    var lip = Fab(F.Skin, Shade(P.Lerp(o.skin, P.CrimsonFront, 0.27f), 0.08f));
+                    Part(h, "UpperLip", Ell(new Vector3(0.019f, 0.0047f, 0.0058f), 8, 14), lip, new Vector3(0f, -0.0545f, 0.088f));
+                    Part(h, "LowerLip", Ell(new Vector3(0.0175f, 0.0058f, 0.0064f), 8, 14), lip, new Vector3(0f, -0.0635f, 0.0868f));
+                }
+                else
+                {
+                    var lip = Fab(F.Skin, Shade(P.Lerp(o.skin, P.CrimsonFront, 0.13f), 0.12f));
+                    Part(h, "UpperLip", Ell(new Vector3(0.02f, 0.004f, 0.0052f), 8, 14), lip, new Vector3(0f, -0.0555f, 0.0875f));
+                    Part(h, "LowerLip", Ell(new Vector3(0.018f, 0.0046f, 0.0055f), 8, 14), lip, new Vector3(0f, -0.0635f, 0.0868f));
+                }
             }
+            Hair(h, o);
+        }
+
+        /// <summary>Hairstyles: male CREW CUT / BUZZ CUT / SLICKED BACK, female PONYTAIL / BOB / SHOULDER LENGTH. Hidden under the cyber helm.</summary>
+        private static void Hair(Transform h, CoachOutfit o)
+        {
             var hat = o[CoachSlot.Head];
-            if (hat == null || hat.style != W.Head.CyberHelm)
+            if (hat != null && hat.style == W.Head.CyberHelm) return;
+            var mat = o.chrome ? Fab(F.Metal, o.hair) : Fab(F.Hair, o.hair);
+            var mat2 = o.chrome ? Fab(F.Metal, o.hair, true) : Fab(F.Hair, o.hair, true);
+            var off = new Vector3(0f, 0.004f, -0.004f);
+            if (!o.Female)
             {
-                var hair = CoachMesh.Cached("hair_v2", () => CoachMesh.Dome(new Vector3(0.099f, 0.125f, 0.111f), phi => 83f - 25f * Mathf.Cos(phi), 12, 32, 0.04f));
-                Part(h, "Hair", hair, o.chrome ? Fab(F.Metal, o.hair) : Fab(F.Hair, o.hair), new Vector3(0f, 0.004f, -0.004f));
+                switch (o.hairStyle)
+                {
+                    case 1:   // buzz cut: tight to the skull
+                        Part(h, "Hair", CoachMesh.Cached("hair_buzz", () => CoachMesh.Dome(new Vector3(0.0955f, 0.1215f, 0.1075f), phi => 86f - 20f * Mathf.Cos(phi), 12, 32, 0f)), mat, off);
+                        break;
+                    case 2:   // slicked back: volume on top, swept to the crown
+                        Part(h, "Hair", CoachMesh.Cached("hair_slick", () => CoachMesh.Dome(new Vector3(0.101f, 0.133f, 0.114f), phi => 80f - 27f * Mathf.Cos(phi), 12, 32, 0.03f)), mat, off + new Vector3(0f, 0.002f, 0f));
+                        Part(h, "Sweep", Ell(new Vector3(0.078f, 0.04f, 0.055f), 10, 18), mat, new Vector3(0f, 0.085f, -0.07f), Quaternion.Euler(-35f, 0f, 0f));
+                        break;
+                    default:  // crew cut
+                        Part(h, "Hair", CoachMesh.Cached("hair_v2", () => CoachMesh.Dome(new Vector3(0.099f, 0.125f, 0.111f), phi => 83f - 25f * Mathf.Cos(phi), 12, 32, 0.04f)), mat, off);
+                        break;
+                }
+                return;
+            }
+            bool bareBrow = hat == null || hat.style == W.Head.None || hat.style == W.Head.Laurel;   // caps, beanies and bands sit over a fringe
+            var top = CoachMesh.Cached("hair_f_top", () => CoachMesh.Dome(new Vector3(0.1f, 0.127f, 0.112f), phi => 84f - 22f * Mathf.Cos(phi), 12, 32, 0.04f));
+            Part(h, "Hair", top, mat, off);
+            switch (o.hairStyle)
+            {
+                case 1:   // bob: locks fall straight from the crown to the jaw and tuck under; side-swept fringe
+                    Locks(h, mat, "bob", 17, 1.0f, -0.072f, 0.0f, 0.95f);
+                    if (bareBrow) Fringe(h, mat);
+                    break;
+                case 2:   // shoulder length: longer locks that fan out over the shoulders
+                    Locks(h, mat, "long", 19, 1.15f, -0.17f, 0.18f, 1f);
+                    if (bareBrow) Fringe(h, mat);
+                    break;
+                default:  // ponytail: tied high at the back, hanging to the nape
+                    Part(h, "Tie", Ring(0.02f, 0.02f, -0.007f, 0.007f, 0.007f), Fab(F.Nylon, o.accent), new Vector3(0f, 0.045f, -0.112f), Quaternion.Euler(60f, 0f, 0f));
+                    Part(h, "Tail", Tube("ponytail", new[]
+                    {
+                        new Vector3(0f, 0.05f, -0.104f), new Vector3(0f, 0.03f, -0.13f), new Vector3(0f, -0.04f, -0.145f), new Vector3(0f, -0.11f, -0.135f), new Vector3(0f, -0.165f, -0.118f),
+                    }, 0.024f, 0.007f, 0.75f, Vector3.back), mat);
+                    break;
+            }
+        }
+
+        /// <summary>
+        /// Hair locks around the sides and back (from <paramref name="phiFront"/> rad either side of the face): flattened tapered
+        /// tubes that leave the crown, hang just off the skull and end at <paramref name="endY"/>, each a slightly different
+        /// length so the hem reads as hair, not a slab. <paramref name="flare"/> widens the ends, <paramref name="tuck"/> pulls them in.
+        /// </summary>
+        private static void Locks(Transform h, Material mat, string key, int count, float phiFront, float endY, float flare, float tuck)
+        {
+            float span = Mathf.PI * 2f - 2f * phiFront;
+            for (int i = 0; i < count; i++)
+            {
+                float u = (i + 0.5f) / count;
+                float phi = phiFront + span * u;
+                float sx = Mathf.Sin(phi), cz = Mathf.Cos(phi);
+                float vary = 0.012f * Mathf.Sin(i * 2.399f) + 0.006f * Mathf.Sin(i * 5.1f);     // uneven hem
+                float side = Mathf.Abs(sx);                                                       // sides a touch shorter than the back
+                float y1 = endY + vary + side * (endY < -0.1f ? 0.02f : 0.008f);
+                Vector3 R(float rx, float rz, float y) => new Vector3(sx * rx, y + 0.004f, cz * rz - 0.004f);
+                float fl = 1f + flare;
+                var path = new[]
+                {
+                    R(0.088f, 0.099f, 0.07f), R(0.103f, 0.116f, 0.025f), R(0.106f, 0.12f, -0.02f),
+                    R(0.106f * Mathf.Lerp(1f, fl, 0.5f), 0.12f * Mathf.Lerp(1f, fl, 0.5f), Mathf.Lerp(-0.02f, y1, 0.6f)),
+                    R(0.106f * fl * tuck, 0.12f * fl * tuck, y1),
+                };
+                Part(h, "Lock", Tube($"lock_{key}_{i}", path, 0.024f, 0.011f, 0.42f, new Vector3(sx, 0f, cz)), mat);
+            }
+        }
+
+        /// <summary>A side-swept fringe: three short locks over the forehead from a side parting.</summary>
+        private static void Fringe(Transform h, Material mat)
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                float x0 = 0.03f - i * 0.022f;
+                var path = new[]
+                {
+                    new Vector3(x0 + 0.01f, 0.118f, 0.04f), new Vector3(x0 - 0.008f, 0.098f, 0.088f), new Vector3(x0 - 0.03f, 0.07f, 0.106f), new Vector3(x0 - 0.05f, 0.05f, 0.103f),
+                };
+                Part(h, "Fringe", Tube($"fringe_{i}", path, 0.02f, 0.008f, 0.4f, Vector3.forward), mat);
             }
         }
 
@@ -362,7 +551,10 @@ namespace IronFauna.Menu.Lobby
             var mat = Fab(fab, main);
             float g = style == W.Legs.Shorts ? 0.024f : 0.016f;
             Part(rig.hips, "Seat", LoftY("pelvis", PelvisK, g, PelvisN), mat);
-            if (style == W.Legs.Shorts)
+            var topIt = o[CoachSlot.Top];
+            bool beltHidden = Untucked(topIt != null ? topIt.style : W.Top.Tee);   // jackets and hoodies hang over the waistband
+            if (beltHidden) { }
+            else if (style == W.Legs.Shorts)
                 Wrap(rig.hips, "Waistband", PelvisK, 0.06f, 0.12f, g + 0.002f, 0.012f, Fab(F.Satin, second), PelvisN);
             else
             {
@@ -395,6 +587,7 @@ namespace IronFauna.Menu.Lobby
                     new Vector4(0.06f, 0.058f, 0.064f, 0.008f), new Vector4(-0.13f, 0.059f, 0.068f, -0.006f), new Vector4(-0.30f, 0.050f, 0.056f, -0.002f),
                     new Vector4(-0.39f, 0.048f + hem, 0.054f + hem, 0f),
                 };
+                if (_female) legKeys = Scaled(legKeys, _legS);
                 Part(kn, "PantShin", LoftY("pshin" + style, legKeys, g, 2f, capS: false, capE: false), mat);
                 switch (style)
                 {
@@ -458,6 +651,10 @@ namespace IronFauna.Menu.Lobby
 
         private static void TopWear(CoachRig rig, CoachOutfit o, CoachItem it, bool outerSleeves)
         {
+            var outerIt = o[CoachSlot.Outer];
+            int os = outerIt != null ? outerIt.style : W.Outer.None;
+            // a coat or vest over the top hides its front details (they would poke through the outer layer)
+            bool covered = os == W.Outer.Vest || os == W.Outer.Bomber || os == W.Outer.Trench || os == W.Outer.Robe;
             int style = it != null ? it.style : W.Top.Tee;
             Color main = o.Main(it), second = it != null ? it.second : P.WardrobeCharcoal, trim = it != null ? it.trim : P.WardrobeWhite;
             F fab = style == W.Top.LongSleeve || style == W.Top.Hoodie ? F.Knit : style == W.Top.Track || style == W.Top.TechWeave ? F.Nylon : style == W.Top.Leather ? F.Leather : F.Cotton;
@@ -471,16 +668,16 @@ namespace IronFauna.Menu.Lobby
             // collar
             var collarMat = style == W.Top.Leather ? Fab(F.Leather, Shade(main, 0.12f)) : style == W.Top.Track || style == W.Top.TechWeave ? Fab(fab, main) : Fab(F.Knit, Shade(main, 0.15f));
             if (style == W.Top.Track || style == W.Top.Leather || style == W.Top.TechWeave)
-                Part(rig.spine, "CollarStand", Ring(0.084f + g, 0.077f + g, 0.548f, 0.612f, 0.01f, -0.06f), collarMat, new Vector3(0f, 0f, -0.004f));
+                Part(rig.spine, "CollarStand", Ring(0.084f + g, 0.077f + g, 0.548f, 0.612f, 0.01f, -0.06f), collarMat, new Vector3(0f, _female ? -0.012f : 0f, -0.004f), null, new Vector3(_ns, 1f, _ns));
             else if (style != W.Top.Hoodie)
-                Part(rig.spine, "CollarRib", Ring(0.074f + g * 0.5f, 0.068f + g * 0.5f, 0.556f, 0.58f, 0.008f), collarMat, new Vector3(0f, 0f, -0.004f));
+                Part(rig.spine, "CollarRib", Ring(0.074f + g * 0.5f, 0.068f + g * 0.5f, 0.556f, 0.58f, 0.008f), collarMat, new Vector3(0f, _female ? -0.012f : 0f, -0.004f), null, new Vector3(_ns, 1f, _ns));
 
             // sleeves
             bool longSleeve = style != W.Top.Tee;
             foreach (var (sh, el, side) in new[] { (rig.shL, rig.elL, -1f), (rig.shR, rig.elR, 1f) })
             {
                 if (outerSleeves && longSleeve) break;
-                Part(sh, "ShoulderCap", Ell(new Vector3(0.056f + g, 0.05f + g, 0.058f + g)), mat, new Vector3(0f, -0.01f, 0f));
+                Part(sh, "ShoulderCap", Ell(new Vector3(0.056f * _armS + g, 0.05f * _armS + g, 0.058f * _armS + g)), mat, new Vector3(0f, -0.01f, 0f));
                 if (!longSleeve)
                 {
                     Part(sh, "Sleeve", LoftY("uarm", UpperArmK, 0.012f, 2f, -0.15f, float.PositiveInfinity, false, false), Fab(fab, main, true));
@@ -489,7 +686,7 @@ namespace IronFauna.Menu.Lobby
                 }
                 float sg = style == W.Top.Hoodie ? 0.016f : 0.011f;
                 Part(sh, "Sleeve", LoftY("uarm", UpperArmK, sg, 2f, float.NegativeInfinity, float.PositiveInfinity, false, false), mat);
-                Part(el, "ElbowFill", Ell(new Vector3(0.044f + sg, 0.048f, 0.046f + sg)), mat);
+                Part(el, "ElbowFill", Ell(new Vector3(0.044f * _armS + sg, 0.048f * _armS, 0.046f * _armS + sg)), mat);
                 Part(el, "Sleeve2", LoftY("farm", ForearmK, sg, 2.2f, -0.215f, float.PositiveInfinity, false, false), mat);
                 var cuffMat = style == W.Top.Leather ? Fab(F.Leather, Shade(main, 0.2f)) : Fab(F.Knit, Shade(main, 0.15f));
                 Wrap(el, "Cuff", ForearmK, -0.245f, -0.212f, sg, 0.007f, cuffMat, 2.2f);
@@ -524,11 +721,13 @@ namespace IronFauna.Menu.Lobby
                 }
             }
 
+            if (covered) return;
             switch (style)
             {
                 case W.Top.Tee:
-                    Wrap(rig.spine, "ChestPrint", K, 0.36f, 0.395f, g, 0.0015f, Fab(F.Cotton, o.accent), TorsoN, -0.3f, 0.3f);
-                    Wrap(rig.spine, "ChestPrint2", K, 0.345f, 0.352f, g, 0.0015f, Fab(F.Cotton, o.accent), TorsoN, -0.3f, 0.3f);
+                    float py = _female ? 0.425f : 0.36f;   // above the bust on the female figure
+                    Wrap(rig.spine, "ChestPrint", K, py, py + 0.032f, g, 0.0015f, Fab(F.Cotton, o.accent), TorsoN, -0.3f, 0.3f);
+                    Wrap(rig.spine, "ChestPrint2", K, py - 0.014f, py - 0.008f, g, 0.0015f, Fab(F.Cotton, o.accent), TorsoN, -0.3f, 0.3f);
                     break;
                 case W.Top.LongSleeve:
                     Part(rig.spine, "Placket", Box(new Vector3(0.03f, 0.075f, 0.006f), 0.003f), Fab(F.Knit, Shade(main, 0.06f)), new Vector3(0f, 0.505f, fz(0.505f) - 0.001f), Quaternion.Euler(-16f, 0f, 0f));
@@ -536,8 +735,8 @@ namespace IronFauna.Menu.Lobby
                         Part(rig.spine, "Button", Ell(new Vector3(0.006f, 0.006f, 0.003f), 6, 10), Fab(F.Plastic, second), new Vector3(0f, yb, fz(yb) + 0.003f));
                     break;
                 case W.Top.Hoodie:
-                    Part(rig.spine, "Hood", Ell(new Vector3(0.13f, 0.07f, 0.08f), 12, 22), mat, new Vector3(0f, 0.54f, -0.08f), Quaternion.Euler(-24f, 0f, 0f));
-                    Part(rig.spine, "HoodRim", Ring(0.1f, 0.09f, 0.55f, 0.61f, 0.016f, 0f, 1.3f, Mathf.PI * 2f - 1.3f), Fab(F.Knit, Shade(main, 0.08f)), new Vector3(0f, 0f, -0.004f));
+                    Part(rig.spine, "Hood", Ell(new Vector3(0.13f, 0.07f, 0.08f), 12, 22), mat, new Vector3(0f, _female ? 0.528f : 0.54f, _female ? -0.072f : -0.08f), Quaternion.Euler(-24f, 0f, 0f), new Vector3(_ns, 1f, _ns));
+                    Part(rig.spine, "HoodRim", Ring(0.1f, 0.09f, 0.55f, 0.61f, 0.016f, 0f, 1.3f, Mathf.PI * 2f - 1.3f), Fab(F.Knit, Shade(main, 0.08f)), new Vector3(0f, _female ? -0.012f : 0f, -0.004f), null, new Vector3(_ns, 1f, _ns));
                     Part(rig.spine, "Pocket", Box(new Vector3(0.22f, 0.1f, 0.02f), 0.012f), Fab(F.Knit, Shade(main, 0.05f)), new Vector3(0f, 0.08f, fz(0.08f) + 0.004f));
                     foreach (float sx in new[] { -1f, 1f })
                         Part(rig.spine, "Drawstring", Tube($"draw_{sx}", new[]
@@ -644,7 +843,7 @@ namespace IronFauna.Menu.Lobby
                     var rib = Fab(F.Knit, Shade(main, 0.35f));
                     Part(rig.spine, "Bomber", LoftY("torsoL", K, og + 0.008f, TorsoN, -0.06f, float.PositiveInfinity, false, false), mat);
                     Wrap(rig.spine, "Waistband", K, -0.11f, -0.04f, og + 0.004f, 0.012f, rib, TorsoN);
-                    Part(rig.spine, "Collar", Ring(0.1f + og, 0.092f + og, 0.53f, 0.6f, 0.014f, -0.08f), rib, new Vector3(0f, 0f, -0.004f));
+                    Part(rig.spine, "Collar", Ring(0.1f + og, 0.092f + og, 0.53f, 0.6f, 0.014f, -0.08f), rib, new Vector3(0f, _female ? -0.012f : 0f, -0.004f), null, new Vector3(_ns, 1f, _ns));
                     Part(rig.spine, "Zip", Tube("bomb_zip", new[] { new Vector3(0f, -0.1f, fz(-0.1f) + 0.008f), new Vector3(0f, 0.25f, fz(0.25f) + 0.008f), new Vector3(0f, 0.53f, fz(0.53f) + 0.004f) }, 0.0035f, 0.0035f),
                         Fab(F.Chrome, P.WardrobeChrome));
                     Part(rig.spine, "LiningFlash", Tube("bomb_lining", new[] { new Vector3(0.012f, -0.1f, fz(-0.1f) + 0.004f), new Vector3(0.012f, 0.53f, fz(0.53f) + 0.002f) }, 0.0045f, 0.0045f, 0.5f),
@@ -688,12 +887,12 @@ namespace IronFauna.Menu.Lobby
                                 new Vector3(sx * 0.035f, 0.1f, FrontZ(K, 0.1f, 0.035f, cg, TorsoN) + 0.004f),
                             }, 0.006f, 0.006f, 0.5f), trimMat);
                         else
-                            Part(rig.spine, "Epaulette", Box(new Vector3(0.05f, 0.01f, 0.1f), 0.004f), Fab(F.Cotton, Shade(main, 0.18f)), new Vector3(sx * 0.165f, 0.52f + cg * 0.6f, -0.004f), Quaternion.Euler(0f, 0f, sx * -16f));
+                            Part(rig.spine, "Epaulette", Box(new Vector3(0.05f, 0.01f, 0.1f), 0.004f), Fab(F.Cotton, Shade(main, 0.18f)), new Vector3(sx * (_female ? 0.142f : 0.165f), (_female ? 0.5f : 0.52f) + cg * 0.6f, -0.004f), Quaternion.Euler(0f, 0f, sx * -16f));
                     }
                     Sleeves(rig, mat, robe ? og : og * 0.85f, trimMat, robe);
                     if (robe)
                     {
-                        Part(rig.spine, "RobeHood", Ell(new Vector3(0.15f, 0.075f, 0.085f), 12, 22), mat, new Vector3(0f, 0.55f, -0.09f), Quaternion.Euler(-24f, 0f, 0f));
+                        Part(rig.spine, "RobeHood", Ell(new Vector3(0.15f, 0.075f, 0.085f), 12, 22), mat, new Vector3(0f, _female ? 0.538f : 0.55f, _female ? -0.08f : -0.09f), Quaternion.Euler(-24f, 0f, 0f), new Vector3(_ns, 1f, _ns));
                         float bz = BackZ(K, 0.33f, 0f, cg, TorsoN);
                         Part(rig.spine, "BackEmblem", Ring(0.085f, 0.085f, -0.002f, 0.002f, 0.012f), Fab(F.Gold, trim), new Vector3(0f, 0.33f, bz), Quaternion.Euler(90f, 0f, 0f));
                         Part(rig.spine, "BackEmblemCore", Ring(0.05f, 0.05f, -0.002f, 0.002f, 0.006f), Fab(F.Gold, trim), new Vector3(0f, 0.33f, bz), Quaternion.Euler(90f, 0f, 0f));
@@ -701,7 +900,7 @@ namespace IronFauna.Menu.Lobby
                     }
                     else
                     {
-                        Part(rig.spine, "CoatCollar", Ring(0.088f + cg * 0.5f, 0.082f + cg * 0.5f, 0.545f, 0.61f, 0.01f, -0.12f), mat, new Vector3(0f, 0f, -0.008f), Quaternion.Euler(-6f, 0f, 0f));
+                        Part(rig.spine, "CoatCollar", Ring(0.088f + cg * 0.5f, 0.082f + cg * 0.5f, 0.545f, 0.61f, 0.01f, -0.12f), mat, new Vector3(0f, _female ? -0.012f : 0f, -0.008f), Quaternion.Euler(-6f, 0f, 0f), new Vector3(_ns, 1f, _ns));
                         foreach (float yb in new[] { 0.16f, 0.29f, 0.42f })
                             foreach (float sx in new[] { -1f, 1f })
                                 Part(rig.spine, "Button", Ell(new Vector3(0.009f, 0.009f, 0.004f), 6, 10), Fab(F.Gold, trim), new Vector3(sx * 0.06f, yb, FrontZ(K, yb, 0.06f, cg, TorsoN) + 0.002f));
@@ -720,12 +919,12 @@ namespace IronFauna.Menu.Lobby
                     float cz = FrontZ(K, 0.37f, 0f, topG + 0.026f, TorsoN);
                     Part(rig.spine, "Core", Ell(new Vector3(0.028f, 0.028f, 0.01f), 10, 18), Glow(trim), new Vector3(0f, 0.37f, cz + 0.002f));
                     Part(rig.spine, "CoreRing", Ring(0.04f, 0.04f, -0.006f, 0.006f, 0.01f), Fab(F.Chrome, P.WardrobeChrome), new Vector3(0f, 0.37f, cz + 0.002f), Quaternion.Euler(90f, 0f, 0f));
-                    Part(rig.spine, "Gorget", Ring(0.1f + topG, 0.094f + topG, 0.52f, 0.585f, 0.018f, -0.12f), plate, new Vector3(0f, 0f, -0.004f));
+                    Part(rig.spine, "Gorget", Ring(0.1f + topG, 0.094f + topG, 0.52f, 0.585f, 0.018f, -0.12f), plate, new Vector3(0f, _female ? -0.014f : 0f, -0.004f), null, new Vector3(_ns, 1f, _ns));
                     foreach (var sh in new[] { rig.shL, rig.shR })
                     {
                         float sx = sh == rig.shL ? -1f : 1f;
-                        Part(sh, "Pauldron", Ell(new Vector3(0.074f, 0.046f, 0.074f), 12, 22), plate, new Vector3(sx * 0.008f, 0.014f, 0f), Quaternion.Euler(0f, 0f, sx * -16f));
-                        Part(sh, "PauldronLip", Ring(0.073f, 0.073f, -0.006f, -0.001f, 0.006f), Glow(trim), new Vector3(sx * 0.008f, 0.014f, 0f), Quaternion.Euler(0f, 0f, sx * -16f));
+                        Part(sh, "Pauldron", Ell(new Vector3(0.074f, 0.046f, 0.074f), 12, 22), plate, new Vector3(sx * 0.008f, 0.014f, 0f), Quaternion.Euler(0f, 0f, sx * -16f), Vector3.one * _armS);
+                        Part(sh, "PauldronLip", Ring(0.073f, 0.073f, -0.006f, -0.001f, 0.006f), Glow(trim), new Vector3(sx * 0.008f, 0.014f, 0f), Quaternion.Euler(0f, 0f, sx * -16f), Vector3.one * _armS);
                         Part(sh, "Rerebrace", LoftY("uarm", UpperArmK, 0.02f, 2f, -0.24f, -0.12f, false, false), plate);
                     }
                     foreach (float sx in new[] { -1f, 1f })
@@ -743,9 +942,9 @@ namespace IronFauna.Menu.Lobby
         {
             foreach (var (sh, el) in new[] { (rig.shL, rig.elL), (rig.shR, rig.elR) })
             {
-                Part(sh, "OuterShoulder", Ell(new Vector3(0.056f + g, 0.05f + g * 0.7f, 0.058f + g)), mat, new Vector3(0f, -0.012f, 0f));
+                Part(sh, "OuterShoulder", Ell(new Vector3(0.056f * _armS + g, 0.05f * _armS + g * 0.7f, 0.058f * _armS + g)), mat, new Vector3(0f, -0.012f, 0f));
                 Part(sh, "OuterSleeve", LoftY("uarm", UpperArmK, g, 2f, float.NegativeInfinity, float.PositiveInfinity, false, false), mat);
-                Part(el, "OuterElbow", Ell(new Vector3(0.044f + g, 0.05f, 0.046f + g)), mat);
+                Part(el, "OuterElbow", Ell(new Vector3(0.044f * _armS + g, 0.05f * _armS, 0.046f * _armS + g)), mat);
                 var k = wide ? WideCuffK : ForearmK;
                 Part(el, "OuterSleeve2", LoftY(wide ? "farmW" : "farm", k, g, 2.2f, -0.215f, float.PositiveInfinity, false, false), mat);
                 Wrap(el, "OuterCuff", k, -0.245f, -0.21f, g, 0.009f, cuffMat, 2.2f);
@@ -759,6 +958,10 @@ namespace IronFauna.Menu.Lobby
             Color main = o.Main(it);
             foreach (var (el, side) in new[] { (rig.elL, -1f), (rig.elR, 1f) })
             {
+                // hand pivot at the wrist: female hands are built 90% size
+                var hand = J(el, "Hand", new Vector3(0f, -0.245f, 0f));
+                hand.localScale = Vector3.one * (o.Female ? 0.9f : 1f);
+                void HP(string nm, Mesh m, Material mt, Vector3 pos = default, Quaternion? rot = null) => Part(hand, nm, m, mt, pos + new Vector3(0f, 0.245f, 0f), rot);
                 float inward = -side;
                 Material palm = skin, fingers = skin;
                 float inflate = 0f;
@@ -769,7 +972,7 @@ namespace IronFauna.Menu.Lobby
                     case W.Hands.Wraps: palm = Fab(F.Canvas, main); inflate = 0.002f; break;
                     case W.Hands.Gauntlets: palm = Fab(F.Metal, main); fingers = palm; inflate = 0.008f; break;
                 }
-                Part(el, "Palm", LoftY("palm", PalmK, inflate, 3f), palm, new Vector3(inward * 0.002f, 0f, 0f));
+                HP("Palm", LoftY("palm", PalmK, inflate, 3f), palm, new Vector3(inward * 0.002f, 0f, 0f));
                 float[] fz = { 0.031f, 0.011f, -0.009f, -0.027f };
                 float[] fl = { 0.066f, 0.074f, 0.070f, 0.058f };
                 for (int f = 0; f < 4; f++)
@@ -784,32 +987,32 @@ namespace IronFauna.Menu.Lobby
                     var fmesh = Tube($"finger_{f}_{side}", path, r0, r1);
                     if (style == W.Hands.Fingerless)
                     {
-                        Part(el, "Finger", fmesh, skin);
-                        Part(el, "FingerStub", Tube($"stub_{f}_{side}", new[] { path[0], Vector3.Lerp(path[0], path[1], 0.6f) }, r0 + 0.003f, r0 + 0.003f), palm);
+                        HP("Finger", fmesh, skin);
+                        HP("FingerStub", Tube($"stub_{f}_{side}", new[] { path[0], Vector3.Lerp(path[0], path[1], 0.6f) }, r0 + 0.003f, r0 + 0.003f), palm);
                     }
-                    else Part(el, "Finger", fmesh, fingers);
+                    else HP("Finger", fmesh, fingers);
                     if (style == W.Hands.Gauntlets)
-                        Part(el, "Knuckle", Ell(new Vector3(0.011f, 0.009f, 0.009f), 8, 12), Fab(F.Chrome, P.WardrobeChrome), new Vector3(-inward * 0.014f, y0 - 0.004f, fz[f]));
+                        HP("Knuckle", Ell(new Vector3(0.011f, 0.009f, 0.009f), 8, 12), Fab(F.Chrome, P.WardrobeChrome), new Vector3(-inward * 0.014f, y0 - 0.004f, fz[f]));
                 }
                 var thumb = Tube($"thumb_{side}", new[] { new Vector3(inward * 0.010f, -0.272f, 0.036f), new Vector3(inward * 0.016f, -0.300f, 0.050f), new Vector3(inward * 0.024f, -0.325f, 0.056f) },
                     0.0105f + inflate * 0.6f, 0.0085f + inflate * 0.6f);
-                Part(el, "Thumb", thumb, style == W.Hands.Fingerless || style == W.Hands.Wraps ? skin : fingers);
+                HP("Thumb", thumb, style == W.Hands.Fingerless || style == W.Hands.Wraps ? skin : fingers);
                 switch (style)
                 {
                     case W.Hands.Work:
-                        Part(el, "GloveCuff", Ring(0.036f, 0.044f, -0.27f, -0.222f, 0.007f, 0.14f), Fab(F.Canvas, it.second));
+                        HP("GloveCuff", Ring(0.036f, 0.044f, -0.27f, -0.222f, 0.007f, 0.14f), Fab(F.Canvas, it.second));
                         break;
                     case W.Hands.Fingerless:
-                        Part(el, "Strap", Ring(0.026f, 0.04f, -0.262f, -0.248f, 0.004f), Fab(F.Nylon, it.trim));
+                        HP("Strap", Ring(0.026f, 0.04f, -0.262f, -0.248f, 0.004f), Fab(F.Nylon, it.trim));
                         break;
                     case W.Hands.Wraps:
-                        Part(el, "WristWrap", Ring(0.032f, 0.038f, -0.27f, -0.205f, 0.005f), palm);
-                        Part(el, "KnuckleWrap", Ring(0.021f, 0.046f, -0.345f, -0.322f, 0.004f), palm);
+                        HP("WristWrap", Ring(0.032f, 0.038f, -0.27f, -0.205f, 0.005f), palm);
+                        HP("KnuckleWrap", Ring(0.021f, 0.046f, -0.345f, -0.322f, 0.004f), palm);
                         break;
                     case W.Hands.Gauntlets:
-                        Part(el, "GauntletCuff", Ring(0.05f, 0.054f, -0.26f, -0.16f, 0.01f, 0.25f), Fab(F.Metal, it.second));
-                        Part(el, "CuffRivet", Ell(new Vector3(0.006f, 0.006f, 0.004f), 6, 10), Fab(F.Copper, it.second), new Vector3(-inward * 0.054f, -0.21f, 0f), Quaternion.Euler(0f, 90f, 0f));
-                        Part(el, "BackGlow", Tube($"gaunt_glow_{side}", new[] { new Vector3(-inward * 0.021f, -0.26f, 0.02f), new Vector3(-inward * 0.024f, -0.3f, 0.0f), new Vector3(-inward * 0.022f, -0.33f, -0.02f) }, 0.0035f, 0.0035f), Glow(it.trim));
+                        HP("GauntletCuff", Ring(0.05f, 0.054f, -0.26f, -0.16f, 0.01f, 0.25f), Fab(F.Metal, it.second));
+                        HP("CuffRivet", Ell(new Vector3(0.006f, 0.006f, 0.004f), 6, 10), Fab(F.Copper, it.second), new Vector3(-inward * 0.054f, -0.21f, 0f), Quaternion.Euler(0f, 90f, 0f));
+                        HP("BackGlow", Tube($"gaunt_glow_{side}", new[] { new Vector3(-inward * 0.021f, -0.26f, 0.02f), new Vector3(-inward * 0.024f, -0.3f, 0.0f), new Vector3(-inward * 0.022f, -0.33f, -0.02f) }, 0.0035f, 0.0035f), Glow(it.trim));
                         break;
                 }
             }
@@ -824,10 +1027,13 @@ namespace IronFauna.Menu.Lobby
             var sole = Fab(F.Rubber, second);
             bool tall = style == W.Feet.Sneakers || style == W.Feet.HighTops || style == W.Feet.GoldKicks;
             float soleH = tall ? 0.016f : 0.011f;
-            foreach (var (kn, side) in new[] { (rig.knL, -1f), (rig.knR, 1f) })
+            foreach (var (knee, side) in new[] { (rig.knL, -1f), (rig.knR, 1f) })
             {
-                Part(kn, "Shoe", CoachMesh.Cached("shoe_v2", () => CoachMesh.Loft(CoachMesh.Profile(ShoeK, 4, 2.6f, 0f, true), Seg, true, true, true)), upper);
-                Part(kn, "Sole", CoachMesh.Cached("sole_v2_" + soleH, () => CoachMesh.Loft(CoachMesh.Profile(new[]
+                // foot pivot on the floor under the ankle: female feet are built 92% size and stay planted
+                var kn = J(knee, "Foot", FootPivot);
+                kn.localScale = Vector3.one * (o.Female ? 0.92f : 1f);
+                FP(kn, "Shoe", CoachMesh.Cached("shoe_v2", () => CoachMesh.Loft(CoachMesh.Profile(ShoeK, 4, 2.6f, 0f, true), Seg, true, true, true)), upper);
+                FP(kn, "Sole", CoachMesh.Cached("sole_v2_" + soleH, () => CoachMesh.Loft(CoachMesh.Profile(new[]
                 {
                     new Vector4(-0.082f, 0.034f, soleH, -0.476f + soleH), new Vector4(-0.05f, 0.049f, soleH, -0.476f + soleH), new Vector4(0.06f, 0.055f, soleH, -0.476f + soleH),
                     new Vector4(0.15f, 0.045f, soleH, -0.476f + soleH), new Vector4(0.192f, 0.022f, soleH * 0.8f, -0.474f + soleH),
@@ -835,48 +1041,53 @@ namespace IronFauna.Menu.Lobby
                 switch (style)
                 {
                     case W.Feet.WorkBoots:
-                        Part(kn, "Shaft", LoftY("bootshaft", new[] { new Vector4(-0.43f, 0.05f, 0.06f, -0.012f), new Vector4(-0.36f, 0.046f, 0.052f, -0.004f), new Vector4(-0.29f, 0.05f, 0.056f, 0f) },
+                        FP(kn, "Shaft", LoftY("bootshaft", new[] { new Vector4(-0.43f, 0.05f, 0.06f, -0.012f), new Vector4(-0.36f, 0.046f, 0.052f, -0.004f), new Vector4(-0.29f, 0.05f, 0.056f, 0f) },
                             0f, 2.2f, capS: false, capE: false), upper);
-                        Part(kn, "Collar", Ring(0.052f, 0.058f, -0.302f, -0.28f, 0.01f), Fab(F.Leather, Shade(main, 0.3f)));
-                        Part(kn, "Welt", Ring(0.054f, 0.13f, -0.456f, -0.449f, 0.006f), Fab(F.Leather, trim), new Vector3(0f, 0f, 0.055f));
-                        Part(kn, "Heel", Box(new Vector3(0.08f, 0.024f, 0.07f), 0.006f), sole, new Vector3(0f, -0.468f, -0.045f));
+                        FP(kn, "Collar", Ring(0.052f, 0.058f, -0.302f, -0.28f, 0.01f), Fab(F.Leather, Shade(main, 0.3f)));
+                        FP(kn, "Welt", Ring(0.054f, 0.13f, -0.456f, -0.449f, 0.006f), Fab(F.Leather, trim), new Vector3(0f, 0f, 0.055f));
+                        FP(kn, "Heel", Box(new Vector3(0.08f, 0.024f, 0.07f), 0.006f), sole, new Vector3(0f, -0.468f, -0.045f));
                         Laces(kn, Fab(F.Canvas, trim), Fab(F.Metal, P.WardrobeCopper), 5, -0.405f, -0.31f);
                         break;
                     case W.Feet.Combat:
-                        Part(kn, "Shaft", LoftY("combatshaft", new[] { new Vector4(-0.43f, 0.05f, 0.06f, -0.012f), new Vector4(-0.33f, 0.046f, 0.052f, -0.004f), new Vector4(-0.22f, 0.052f, 0.058f, 0f) },
+                        FP(kn, "Shaft", LoftY("combatshaft", new[] { new Vector4(-0.43f, 0.05f, 0.06f, -0.012f), new Vector4(-0.33f, 0.046f, 0.052f, -0.004f), new Vector4(-0.22f, 0.052f, 0.058f, 0f) },
                             0f, 2.2f, capS: false, capE: false), upper);
-                        Part(kn, "Collar", Ring(0.054f, 0.06f, -0.232f, -0.21f, 0.01f), Fab(F.Leather, Shade(main, 0.2f)));
-                        Part(kn, "ToeCap", Ell(new Vector3(0.05f, 0.03f, 0.05f), 10, 18), Fab(F.Chrome, trim), new Vector3(0f, -0.452f, 0.13f));
-                        Part(kn, "Heel", Box(new Vector3(0.082f, 0.026f, 0.072f), 0.006f), sole, new Vector3(0f, -0.468f, -0.045f));
+                        FP(kn, "Collar", Ring(0.054f, 0.06f, -0.232f, -0.21f, 0.01f), Fab(F.Leather, Shade(main, 0.2f)));
+                        FP(kn, "ToeCap", Ell(new Vector3(0.05f, 0.03f, 0.05f), 10, 18), Fab(F.Chrome, trim), new Vector3(0f, -0.452f, 0.13f));
+                        FP(kn, "Heel", Box(new Vector3(0.082f, 0.026f, 0.072f), 0.006f), sole, new Vector3(0f, -0.468f, -0.045f));
                         Laces(kn, Fab(F.Nylon, P.WardrobeBlack), Fab(F.Chrome, trim), 8, -0.405f, -0.24f);
                         break;
                     case W.Feet.Sneakers:
-                        Part(kn, "Collar", Ring(0.047f, 0.055f, -0.39f, -0.368f, 0.01f), Fab(F.Knit, P.WardrobeWhite), new Vector3(0f, 0f, -0.02f));
-                        Part(kn, "Swoosh", Ell(new Vector3(0.004f, 0.015f, 0.058f), 8, 14), Fab(F.Leather, trim), new Vector3(side * 0.049f, -0.438f, 0.04f), Quaternion.Euler(-12f, 0f, 0f));
-                        Part(kn, "HeelTab", Box(new Vector3(0.03f, 0.04f, 0.01f), 0.004f), Fab(F.Leather, trim), new Vector3(0f, -0.398f, -0.076f), Quaternion.Euler(-10f, 0f, 0f));
-                        Part(kn, "ToeBox", Ell(new Vector3(0.046f, 0.024f, 0.045f), 10, 16), Fab(F.Leather, P.Lerp(main, P.WardrobeCream, 0.15f)), new Vector3(0f, -0.452f, 0.138f));
+                        FP(kn, "Collar", Ring(0.047f, 0.055f, -0.39f, -0.368f, 0.01f), Fab(F.Knit, P.WardrobeWhite), new Vector3(0f, 0f, -0.02f));
+                        FP(kn, "Swoosh", Ell(new Vector3(0.004f, 0.015f, 0.058f), 8, 14), Fab(F.Leather, trim), new Vector3(side * 0.049f, -0.438f, 0.04f), Quaternion.Euler(-12f, 0f, 0f));
+                        FP(kn, "HeelTab", Box(new Vector3(0.03f, 0.04f, 0.01f), 0.004f), Fab(F.Leather, trim), new Vector3(0f, -0.398f, -0.076f), Quaternion.Euler(-10f, 0f, 0f));
+                        FP(kn, "ToeBox", Ell(new Vector3(0.046f, 0.024f, 0.045f), 10, 16), Fab(F.Leather, P.Lerp(main, P.WardrobeCream, 0.15f)), new Vector3(0f, -0.452f, 0.138f));
                         Laces(kn, Fab(F.Canvas, P.WardrobeWhite), null, 4, -0.412f, -0.396f);
                         break;
                     case W.Feet.HighTops:
                     case W.Feet.GoldKicks:
                     {
                         bool gold = style == W.Feet.GoldKicks;
-                        Part(kn, "Shaft", LoftY("hitop", new[] { new Vector4(-0.43f, 0.05f, 0.06f, -0.01f), new Vector4(-0.37f, 0.046f, 0.052f, -0.004f), new Vector4(-0.31f, 0.052f, 0.058f, 0f) },
+                        FP(kn, "Shaft", LoftY("hitop", new[] { new Vector4(-0.43f, 0.05f, 0.06f, -0.01f), new Vector4(-0.37f, 0.046f, 0.052f, -0.004f), new Vector4(-0.31f, 0.052f, 0.058f, 0f) },
                             0f, 2.2f, capS: false, capE: false), upper);
-                        Part(kn, "Collar", Ring(0.054f, 0.06f, -0.322f, -0.3f, 0.012f), gold ? Fab(F.Leather, P.WardrobeWhite) : Fab(F.Knit, second));
-                        Part(kn, "GlowSole", CoachMesh.Cached("glowsole_v2", () => CoachMesh.Loft(CoachMesh.Profile(new[]
+                        FP(kn, "Collar", Ring(0.054f, 0.06f, -0.322f, -0.3f, 0.012f), gold ? Fab(F.Leather, P.WardrobeWhite) : Fab(F.Knit, second));
+                        FP(kn, "GlowSole", CoachMesh.Cached("glowsole_v2", () => CoachMesh.Loft(CoachMesh.Profile(new[]
                         {
                             new Vector4(-0.08f, 0.036f, 0.004f, -0.452f), new Vector4(-0.05f, 0.051f, 0.004f, -0.452f), new Vector4(0.06f, 0.057f, 0.004f, -0.452f),
                             new Vector4(0.15f, 0.047f, 0.004f, -0.455f), new Vector4(0.19f, 0.024f, 0.004f, -0.458f),
                         }, 4, 4f, 0f, true), Seg, true, true, true)), Glow(trim));
-                        Part(kn, "AnklePatch", Ell(new Vector3(0.004f, 0.018f, 0.018f), 8, 12), gold ? Fab(F.Leather, P.WardrobeWhite) : Glow(trim), new Vector3(side * 0.049f, -0.36f, -0.01f));
-                        Part(kn, "ToeBox", Ell(new Vector3(0.046f, 0.024f, 0.045f), 10, 16), gold ? Fab(F.Gold, main) : Fab(F.Rubber, P.WardrobeWhite), new Vector3(0f, -0.452f, 0.138f));
+                        FP(kn, "AnklePatch", Ell(new Vector3(0.004f, 0.018f, 0.018f), 8, 12), gold ? Fab(F.Leather, P.WardrobeWhite) : Glow(trim), new Vector3(side * 0.049f, -0.36f, -0.01f));
+                        FP(kn, "ToeBox", Ell(new Vector3(0.046f, 0.024f, 0.045f), 10, 16), gold ? Fab(F.Gold, main) : Fab(F.Rubber, P.WardrobeWhite), new Vector3(0f, -0.452f, 0.138f));
                         Laces(kn, Fab(F.Canvas, gold ? P.WardrobeWhite : trim), gold ? Fab(F.Gold, main) : null, 6, -0.405f, -0.32f);
                         break;
                     }
                 }
             }
         }
+
+        private static readonly Vector3 FootPivot = new Vector3(0f, -0.476f, 0.02f);
+
+        /// <summary>Footwear parts are authored in knee space; this re-bases them onto the foot pivot.</summary>
+        private static void FP(Transform foot, string nm, Mesh m, Material mt, Vector3 pos = default, Quaternion? rot = null) => Part(foot, nm, m, mt, pos - FootPivot, rot);
 
         /// <summary>Laces follow the instep slope, then run up the shaft.</summary>
         private static void Laces(Transform kn, Material lace, Material eyelet, int rows, float y0, float y1)
@@ -888,10 +1099,10 @@ namespace IronFauna.Menu.Lobby
                 bool instep = y < -0.393f;
                 float z = instep ? 0.05f + (-0.393f - y) * 3f : 0.056f + Mathf.InverseLerp(-0.393f, -0.22f, y) * 0.004f;
                 float phi = instep ? 21f : 84f;   // surface normal tilt: instep slope / near-vertical shaft front
-                Part(kn, "Lace", Box(new Vector3(0.038f, 0.005f, 0.007f), 0.002f), lace, new Vector3(0f, y, z), Quaternion.Euler(phi, 0f, i % 2 == 0 ? 12f : -12f));
+                FP(kn, "Lace", Box(new Vector3(0.038f, 0.005f, 0.007f), 0.002f), lace, new Vector3(0f, y, z), Quaternion.Euler(phi, 0f, i % 2 == 0 ? 12f : -12f));
                 if (eyelet != null)
                     foreach (float sx in new[] { -1f, 1f })
-                        Part(kn, "Eyelet", Ell(new Vector3(0.0045f, 0.0045f, 0.003f), 6, 8), eyelet, new Vector3(sx * 0.022f, y, z - 0.003f), Quaternion.Euler(phi - 90f, 0f, 0f));
+                        FP(kn, "Eyelet", Ell(new Vector3(0.0045f, 0.0045f, 0.003f), 6, 8), eyelet, new Vector3(sx * 0.022f, y, z - 0.003f), Quaternion.Euler(phi - 90f, 0f, 0f));
             }
         }
 
