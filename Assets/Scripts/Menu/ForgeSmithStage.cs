@@ -47,8 +47,20 @@ namespace IronFauna.Menu
         private Camera _cam;
         private bool _active;
 
-        private float _swingPhase;
-        private bool _hitFiredThisCycle;
+
+        // Hammer head simulation (owner 2026-12-01: "grasp the hammer's handle and simulate the recoil of the bounce back"):
+        // h = height of the hot face above the work, v = its vertical speed. Lift (arm spring) -> swing (gravity + arm drive)
+        // -> contact (speed reflected with restitution E, the rest goes into the part and the arm) -> rebound (arm catches it).
+        private enum HammerPhase { Lift, Swing, Rebound }
+        private HammerPhase _hPhase = HammerPhase.Lift;
+        private float _hH = 0.22f, _hV, _hT;
+        private float _hUp = 1.1f, _hDrive = 42f;
+        private float _lastImpactSpeed, _lastReboundSpeed;
+        private float _flatten;              // cumulative plastic flattening of the hot part, reset on reheat
+        private const float HammerE = 0.34f;  // restitution of steel hammer on hot (soft) steel over a cold anvil
+        private const float HammerG = 9.81f;
+        private const float HeadHalfHeight = 0.17f;
+        private const float GripBehind = 0.10f;
         private float _slamTimer;
         private Color _slamColor;
         private bool _slamImpactDone;
@@ -158,20 +170,9 @@ namespace IronFauna.Menu
             _smith.showcasePose = false;
             _smith.RebuildMech();
 
-            // Reparent upper torso around the exact HIP AXLE so pitching/recoiling NEVER detaches the pelvis from the hips!
-            if (_smith.bodyRoot != null && _smith.visualRoot != null)
-            {
-                var hipPivot = new GameObject("SeatedHipTorsoPivot").transform;
-                hipPivot.SetParent(_smith.visualRoot, false);
-                hipPivot.localPosition = new Vector3(0f, _smith.HipHeight, 0f);
-                hipPivot.localRotation = Quaternion.identity;
-                _smith.bodyRoot.SetParent(hipPivot, true);
-                _torso = hipPivot;
-            }
-            else
-            {
-                _torso = _smith.bodyRoot;
-            }
+            // _smith.bodyRoot now pivots natively at the exact mechanical WaistHub (hipHeight + 0.30m) directly above
+            // the rigidly seated PelvisSkeleton & fixed HipHub sockets (0.0mm pelvis/hip detachment on every strike!).
+            _torso = _smith.bodyRoot;
             _head = _smith.headRoot;
 
             // Pose the seated legs cleanly from Hip -> Thigh (forward) -> Knee -> Calf (straight down) -> Foot (planted under ankle!)
@@ -241,9 +242,15 @@ namespace IronFauna.Menu
             // 4d. Heavy Forging Hammer (anchored at right wrist, head positioned at +Z = HammerLen so its hot face lands EXACTLY on the part!)
             _hammerPivot = new GameObject("ForgeHammerPivot").transform;
             _hammerPivot.SetParent(transform, false);
-            Box(_hammerPivot, "HammerHandle", new Vector3(0f, 0f, HammerLen * 0.46f), new Vector3(0.09f, 0.09f, HammerLen * 1.05f), IronFaunaPalette.CopperCoil);
-            Box(_hammerPivot, "HammerHead", new Vector3(0f, 0.08f, HammerLen), new Vector3(0.28f, 0.44f, 0.30f), IronFaunaPalette.DarkIron);
-            Box(_hammerPivot, "HammerHotFace", new Vector3(0f, -0.145f, HammerLen), new Vector3(0.25f, 0.045f, 0.27f), IronFaunaPalette.OrangeJointCore, true);
+            // The pivot is the centre of the fist: the handle runs THROUGH the hand (butt sticks out behind the little finger),
+            // the head sits HammerLen along it with its striking face on local -Y.
+            float handleLen = HammerLen + GripBehind;
+            Box(_hammerPivot, "HammerHandle", new Vector3(0f, 0f, (HammerLen - GripBehind) * 0.5f), new Vector3(0.075f, 0.075f, handleLen), IronFaunaPalette.CopperCoil);
+            Box(_hammerPivot, "HammerButt", new Vector3(0f, 0f, -GripBehind), new Vector3(0.10f, 0.10f, 0.05f), IronFaunaPalette.DarkIron);
+            Box(_hammerPivot, "HammerEye", new Vector3(0f, 0f, HammerLen), new Vector3(0.20f, 0.12f, 0.20f), IronFaunaPalette.SteelDark);
+            Box(_hammerPivot, "HammerHead", new Vector3(0f, -0.02f, HammerLen), new Vector3(0.17f, HeadHalfHeight * 2f - 0.04f, 0.17f), IronFaunaPalette.DarkIron);
+            Box(_hammerPivot, "HammerPeen", new Vector3(0f, 0.15f, HammerLen), new Vector3(0.12f, 0.06f, 0.12f), IronFaunaPalette.GunmetalFrame);
+            Box(_hammerPivot, "HammerHotFace", new Vector3(0f, -HeadHalfHeight + 0.015f, HammerLen), new Vector3(0.18f, 0.03f, 0.18f), IronFaunaPalette.OrangeJointCore, true);
 
             // 5. Dramatic Fiery Foundry Lighting (3 lights, well inside URP limits)
             _furnaceLight = new GameObject("FurnaceFireLight").AddComponent<Light>();
@@ -305,9 +312,14 @@ namespace IronFauna.Menu
         /// <summary>Triggers a heavy power-slam hammer strike with a big tier-colored spark explosion and full-body recoil!</summary>
         public void TriggerForgeSlam(Color tierColor)
         {
-            _slamTimer = 0.78f;
+            _slamTimer = 1.6f;
             _slamColor = tierColor;
             _slamImpactDone = false;
+            // a power slam: lift higher and drive harder; restart the lift from wherever the hammer is
+            _hUp = 1.42f;
+            _hDrive = 72f;
+            _hPhase = HammerPhase.Lift;
+            _hT = 0f;
         }
 
         private void TriggerRecoilImpulse(float mult)
@@ -355,86 +367,14 @@ namespace IronFauna.Menu
             float baseTorsoYaw;
             float partLift = 0f;   // slight lift/reposition by tongs during wind-up, 0 = clamped flat on anvil before impact!
 
-            if (_slamTimer > 0f)
-            {
-                _slamTimer -= dt;
-                float u = 1f - Mathf.Clamp01(_slamTimer / 0.78f);
-                if (u < 0.44f)
-                {
-                    float w = Mathf.SmoothStep(0f, 1f, u / 0.44f);
-                    strike01 = Mathf.Lerp(0.45f, -0.18f, w); // extra-high power slam wind-up!
-                    baseTorsoPitch = Mathf.Lerp(10f, -14f, w);
-                    baseTorsoYaw = Mathf.Lerp(0f, 18f, w);
-                    partLift = Mathf.Sin(w * Mathf.PI) * 0.04f;
-                }
-                else if (u < 0.60f)
-                {
-                    float s = (u - 0.44f) / 0.16f;
-                    float accel = s * s * s; // explosive downward acceleration!
-                    strike01 = Mathf.Lerp(-0.18f, 1.0f, accel);
-                    baseTorsoPitch = Mathf.Lerp(-14f, 18f, accel);
-                    baseTorsoYaw = Mathf.Lerp(18f, -10f, accel);
-                }
-                else
-                {
-                    if (!_slamImpactDone)
-                    {
-                        _slamImpactDone = true;
-                        _strikeCount++;
-                        TriggerRecoilImpulse(1.55f);
-                        Vector3 hitW = _anvilSurfaceWorld + new Vector3(0f, PartThickness, 0f);
-                        ClamshellPartVfx.SpawnWeldBurst(hitW, _slamColor, 95);
-                        if (_heldPartGlow != null) _heldPartGlow.sharedMaterial = IronFaunaMaterials.Get(_slamColor, true, true);
-                        BoxingSfx.Impact(0.98f);
-                    }
-                    float r = Mathf.SmoothStep(0f, 1f, (u - 0.60f) / 0.40f);
-                    strike01 = Mathf.Lerp(1.0f, 0.45f, r);
-                    baseTorsoPitch = Mathf.Lerp(18f, 10f, r);
-                    baseTorsoYaw = Mathf.Lerp(-10f, 0f, r);
-                }
-            }
-            else
-            {
-                _swingPhase += dt * 0.64f; // rhythmic ~1.55s forge cadence
-                if (_swingPhase >= 1f) { _swingPhase -= 1f; _hitFiredThisCycle = false; }
-
-                if (_swingPhase < 0.48f)
-                {
-                    // Wind-up: coil upper body back, lift hammer high, slightly adjust hot part on anvil
-                    float w = Mathf.SmoothStep(0f, 1f, _swingPhase / 0.48f);
-                    strike01 = Mathf.Lerp(0.45f, 0.0f, w);
-                    baseTorsoPitch = Mathf.Lerp(11f, -9f, w);
-                    baseTorsoYaw = Mathf.Lerp(-2f, 14f, w);
-                    partLift = Mathf.Sin(w * Mathf.PI) * 0.035f;
-                }
-                else if (_swingPhase < 0.64f)
-                {
-                    // Downswing: whip torso forward and slam hammer straight onto the held armor part!
-                    float s = (_swingPhase - 0.48f) / 0.16f;
-                    float accel = s * s;
-                    strike01 = Mathf.Lerp(0.0f, 1.0f, accel);
-                    baseTorsoPitch = Mathf.Lerp(-9f, 16f, accel);
-                    baseTorsoYaw = Mathf.Lerp(14f, -8f, accel);
-                }
-                else
-                {
-                    // Impact + Follow-through / Recovery (4-DOF recoil physics owns the snap-back bounce!)
-                    if (!_hitFiredThisCycle)
-                    {
-                        _hitFiredThisCycle = true;
-                        _strikeCount++;
-                        TriggerRecoilImpulse(1.0f);
-                        Vector3 hitW = _anvilSurfaceWorld + new Vector3(0f, PartThickness, 0f);
-                        ClamshellPartVfx.SpawnWeldBurst(hitW, IronFaunaPalette.OrangeJointCore, 34);
-                        if (_heldPartGlow != null && _strikeCount % 4 == 0)
-                            _heldPartGlow.sharedMaterial = IronFaunaMaterials.Get(IronFaunaPalette.OrangeJointCore, true, true);
-                    }
-                    float r = Mathf.SmoothStep(0f, 1f, (_swingPhase - 0.64f) / 0.36f);
-                    strike01 = Mathf.Lerp(1.0f, 0.45f, r);
-                    baseTorsoPitch = Mathf.Lerp(16f, 11f, r);
-                    baseTorsoYaw = Mathf.Lerp(-8f, -2f, r);
-                }
-            }
+            StepHammer(dt);
+            if (_slamTimer > 0f) _slamTimer -= dt;
+            // strike01: 0 = top of the wind-up, 1 = face on the work (negative = higher than the normal wind-up)
+            strike01 = 1f - _hH / 1.1f;
+            float s01 = Mathf.Clamp01(strike01);
+            baseTorsoPitch = Mathf.LerpUnclamped(-9f, 16f, s01) + Mathf.Min(0f, strike01) * 18f;
+            baseTorsoYaw = Mathf.LerpUnclamped(14f, -8f, s01) - Mathf.Min(0f, strike01) * 10f;
+            if (_hPhase == HammerPhase.Lift) partLift = Mathf.Sin(Mathf.Clamp01(_hT / 0.6f) * Mathf.PI) * 0.035f;
 
             // 2. Step the 4-DOF Coupled Spring-Mass-Damper Recoil Physics!
             StepRecoilPhysics(dt);
@@ -460,6 +400,9 @@ namespace IronFauna.Menu
             {
                 // Subtle anvil compression vibration on strike
                 float hitSquash = Mathf.Clamp(_qEl * -0.002f, 0f, 0.015f);
+                // every blow flattens and spreads the hot plate a little (plastic work), reheated every 10 strikes
+                _heldPartRoot.localScale = new Vector3(1f + _flatten * 0.6f, 1f - _flatten, 1f + _flatten * 0.45f);
+                partWorld.y -= _flatten * PartThickness * 0.5f;
                 _heldPartRoot.position = partWorld - new Vector3(0f, hitSquash, 0f);
                 _heldPartRoot.rotation = Quaternion.Euler(partLift * 140f, yawShift, 0f);
             }
@@ -484,46 +427,111 @@ namespace IronFauna.Menu
                 }
             }
 
-            // 6. Solve RIGHT ARM 2-Bone IK + Elbow & Shoulder Recoil: Hammer slams DEAD-CENTER onto the held part!
-            if (_rightArm != null && _rightArm.rig.root != null)
+            // 6. RIGHT ARM: the fist really grips the handle. The hammer is placed from the hand (handle through the fist,
+            // square to the forearm like a real hammer grip), and the wrist target is iterated until the hot face sits
+            // exactly at the simulated head height over the work - so at h = 0 it lands on the part, never through it.
+            if (_rightArm != null && _rightArm.rig.root != null && _hammerPivot != null)
             {
-                Vector3 impactTarget = partWorld + new Vector3(0f, PartThickness * 0.5f, 0f);
-                Vector3 wristUp = _anvilSurfaceWorld + new Vector3(-0.56f, 1.24f, 0.46f);
-                Vector3 wristHit = impactTarget + new Vector3(-0.50f, 0.36f, 0.22f);
-
-                // Curved forging arc (bows slightly outward during downswing) + LIVE shoulder/elbow vertical recoil bounce!
-                float arc = Mathf.Clamp(strike01, -0.22f, 1.0f);
-                Vector3 wristR = Vector3.LerpUnclamped(wristUp, wristHit, arc);
-                wristR.x -= Mathf.Sin(Mathf.Clamp01(arc) * Mathf.PI) * 0.14f;
-                // Visible right-shoulder + elbow rebound lifts the wrist up & back off the anvil on impact!
-                float recoilLift = Mathf.Max(0f, -_qSh * 0.016f - _qEl * 0.012f);
-                wristR += new Vector3(-recoilLift * 0.32f, recoilLift, recoilLift * 0.28f);
-
-                // Elbow hint shifts slightly outward/up with recoil so elbow kickback is unmistakable!
+                float top = (1f - _flatten) * PartThickness;
+                Vector3 impactTarget = _anvilSurfaceWorld + new Vector3(xShift, top + partLift, 0f);
+                Vector3 toSmith = (_rightArm.rig.root.TransformPoint(_rightArm.rig.shoulder) - impactTarget);
+                toSmith.y = 0f;
+                toSmith = toSmith.sqrMagnitude > 1e-4f ? toSmith.normalized : -transform.forward;
+                float u = Mathf.Clamp01(_hH / 1.45f);
+                // the face rises straight up off the work, then arcs back toward the shoulder as it climbs
+                Vector3 faceGoal = impactTarget + Vector3.up * _hH + toSmith * (u * u * 0.55f);
+                float cock = Mathf.Lerp(0f, 48f, Mathf.SmoothStep(0f, 1f, u)) + Mathf.Clamp(_qEl * 0.9f, -25f, 25f);
                 Vector3 hintR = new Vector3(0.82f, -0.35f - _qSh * 0.025f, -0.45f);
-                SolveArm(_rightArm, wristR, hintR);
-
-                // Superimpose crisp mechanical elbow & shoulder recoil torque directly onto the solved IK joints!
-                _rightArm.rig.upper.localRotation = _rightArm.rig.upper.localRotation * Quaternion.Euler(_qSh * 0.85f, 0f, -_qSh * 0.30f);
-                _rightArm.rig.fore.localRotation = _rightArm.rig.fore.localRotation * Quaternion.Euler(_qEl * 1.15f, 0f, 0f);
-
-                // Orient hammer cleanly from actual right wrist toward the held part (pitching back on windup & recoil!)
-                Vector3 actualWristR = _rightArm.rig.fore.TransformPoint(_rightArm.rig.wrist - _rightArm.rig.elbow);
-                if (_hammerPivot != null)
+                Vector3 wristR = faceGoal + toSmith * (HammerLen + 0.12f) + Vector3.up * (HeadHalfHeight + 0.05f);
+                Vector3 fist = wristR, handleDir = Vector3.forward, upAxis = Vector3.up;
+                for (int iter = 0; iter < 4; iter++)
                 {
-                    _hammerPivot.position = actualWristR;
-                    Vector3 aim = impactTarget - actualWristR;
-                    if (aim.sqrMagnitude > 1e-4f)
-                    {
-                        Quaternion strikeRot = Quaternion.LookRotation(aim.normalized, Vector3.up);
-                        // On wind-up, cock the heavy hammer head back over the shoulder; at impact (arc=1) it lands flush; on recoil (_qEl<0) it bounces back up!
-                        float cockBack = Mathf.Lerp(-52f, 0f, Mathf.Clamp01(arc)) + _qEl * 1.25f;
-                        _hammerPivot.rotation = strikeRot * Quaternion.Euler(cockBack, 0f, 0f);
-                    }
+                    SolveArm(_rightArm, wristR, hintR);
+                    _rightArm.rig.upper.localRotation = _rightArm.rig.upper.localRotation * Quaternion.Euler(_qSh * 0.55f, 0f, -_qSh * 0.2f);
+                    GripFrame(_rightArm, -toSmith, cock, out fist, out handleDir, out upAxis);
+                    Vector3 face = fist + handleDir * HammerLen - upAxis * HeadHalfHeight;
+                    wristR += faceGoal - face;
                 }
+                _hammerPivot.SetPositionAndRotation(fist, Quaternion.LookRotation(handleDir, upAxis));
             }
 
             ApplyCamera(t);
+        }
+
+        /// <summary>
+        /// Fist centre and hammer axes for the current arm pose. The handle runs through the fist; at impact it lies level,
+        /// pointing at the work with the striking face (local -Y) square down, like a real hammer blow; 'cock' tilts the
+        /// head back up about the wrist for the wind-up and the rebound.
+        /// </summary>
+        private static void GripFrame(ArmIK a, Vector3 toWork, float cock, out Vector3 fist, out Vector3 handleDir, out Vector3 up)
+        {
+            var rig = a.rig;
+            Vector3 wristW = rig.fore.TransformPoint(rig.wrist - rig.elbow);
+            Vector3 tipW = rig.fore.TransformPoint(rig.tip - rig.elbow);
+            fist = Vector3.Lerp(wristW, tipW, 0.55f);
+            Vector3 hinge = Vector3.Cross(Vector3.up, toWork).normalized;   // wrist cock axis, square to the swing plane
+            handleDir = Quaternion.AngleAxis(-cock, hinge) * toWork;        // negative = head tips up and back
+            up = Vector3.Cross(handleDir, hinge).normalized;
+        }
+
+        /// <summary>Hammer head dynamics: arm spring lift, driven swing, restitution bounce, arm catch.</summary>
+        private void StepHammer(float dt)
+        {
+            const float sub = 1f / 240f;
+            float rem = Mathf.Min(dt, 0.05f);
+            while (rem > 1e-5f)
+            {
+                float h = Mathf.Min(rem, sub);
+                rem -= h;
+                _hT += h;
+                float a;
+                switch (_hPhase)
+                {
+                    case HammerPhase.Lift:
+                        a = -60f * (_hH - _hUp) - 2f * 0.9f * 7.75f * _hV;
+                        if (_hT > 0.62f && Mathf.Abs(_hH - _hUp) < 0.08f) { _hPhase = HammerPhase.Swing; _hT = 0f; BoxingSfx.Whoosh(0.35f); }
+                        break;
+                    case HammerPhase.Swing:
+                        a = -(HammerG + _hDrive);
+                        break;
+                    default:
+                        float catchIn = Mathf.Clamp01(_hT / 0.12f);
+                        a = -HammerG * 0.6f - 90f * (_hH - 0.22f) * catchIn - 2f * 0.75f * 9.5f * _hV * catchIn;
+                        if (_hT > 0.42f) { _hPhase = HammerPhase.Lift; _hT = 0f; _hUp = 1.1f; _hDrive = 42f; }
+                        break;
+                }
+                _hV += a * h;
+                _hH += _hV * h;
+                if (_hH <= 0f && _hV < 0f)
+                {
+                    float vin = -_hV;
+                    _hH = 0f;
+                    _hV = HammerE * vin;
+                    if (_hPhase == HammerPhase.Swing) OnHammerContact(vin, _hV);
+                }
+            }
+        }
+
+        private void OnHammerContact(float vin, float vout)
+        {
+            _hPhase = HammerPhase.Rebound;
+            _hT = 0f;
+            _lastImpactSpeed = vin;
+            _lastReboundSpeed = vout;
+            _strikeCount++;
+            bool slam = _slamTimer > 0f && !_slamImpactDone;
+            if (slam) _slamImpactDone = true;
+            float m = vin / 9.9f;                      // 1 = a normal blow
+            TriggerRecoilImpulse(m);                   // the rebound kicks elbow -> shoulder -> torso -> head
+            Vector3 hitW = _anvilSurfaceWorld + new Vector3(0f, (1f - _flatten) * PartThickness, 0f);
+            Color c = slam ? _slamColor : IronFaunaPalette.OrangeJointCore;
+            ClamshellPartVfx.SpawnWeldBurst(hitW, c, Mathf.RoundToInt(Mathf.Lerp(24f, 95f, Mathf.Clamp01(m - 0.5f))));
+            if (slam) BoxingSfx.Impact(0.98f); else BoxingSfx.Clank(Mathf.Clamp01(0.45f + 0.35f * m));
+            // the energy the hammer kept (e^2) bounced it back; most of the rest flattened the hot plate
+            _flatten = Mathf.Min(0.32f, _flatten + 0.022f * m * (1f - HammerE * HammerE));
+            if (_strikeCount % 10 == 0) _flatten = 0f;   // back into the fire, reheated and re-squared
+            if (_heldPartGlow != null && (slam || _strikeCount % 4 == 0))
+                _heldPartGlow.sharedMaterial = IronFaunaMaterials.Get(c, true, true);
         }
 
         private static void SolveArm(ArmIK a, Vector3 worldWrist, Vector3 hintArmSpace)
