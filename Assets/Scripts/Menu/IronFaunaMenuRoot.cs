@@ -311,15 +311,7 @@ namespace IronFauna.Menu
             _garageCanvas.SetActive(false);
             HideSetupScreens();
             DestroyPit();
-            if (_stage != null)
-            {
-                _stage.enabled = false;
-                foreach (string n in new[] { "Turntable", "TurntableHazardRing" })
-                {
-                    var t = _stage.transform.Find(n);
-                    if (t != null) t.gameObject.SetActive(false);
-                }
-            }
+            if (_stage != null) _stage.HideForMatch();
             IronFauna.Brawl.MechBrawlMatch.Begin(_loadout, _stage != null ? _stage.StageCamera : Camera.main, _matchConfig);
             enabled = false;
         }
@@ -396,15 +388,7 @@ namespace IronFauna.Menu
             if (_garageCanvas != null) _garageCanvas.SetActive(false);
             if (_titleCanvas != null) _titleCanvas.SetActive(false);
             HideSetupScreens();
-            if (_stage != null)
-            {
-                _stage.enabled = false;
-                foreach (string n in new[] { "Turntable", "TurntableHazardRing" })
-                {
-                    var t = _stage.transform.Find(n);
-                    if (t != null) t.gameObject.SetActive(false);
-                }
-            }
+            if (_stage != null) _stage.HideForMatch();
             if (_garageBackBtnText != null) _garageBackBtnText.text = "BACK";
             if (_garageFightBtnText != null) _garageFightBtnText.text = "FIGHT";
             _onReturnToMatch = null;
@@ -421,15 +405,7 @@ namespace IronFauna.Menu
             if (_garageCanvas != null) _garageCanvas.SetActive(false);
             if (_titleCanvas != null) _titleCanvas.SetActive(false);
             HideSetupScreens();
-            if (_stage != null)
-            {
-                _stage.enabled = false;
-                foreach (string n in new[] { "Turntable", "TurntableHazardRing" })
-                {
-                    var t = _stage.transform.Find(n);
-                    if (t != null) t.gameObject.SetActive(false);
-                }
-            }
+            if (_stage != null) _stage.HideForMatch();
             if (_garageBackBtnText != null) _garageBackBtnText.text = "BACK";
             if (_garageFightBtnText != null) _garageFightBtnText.text = "FIGHT";
             var cb = _onReturnToMatch;

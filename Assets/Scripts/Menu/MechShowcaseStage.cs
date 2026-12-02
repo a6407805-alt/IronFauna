@@ -197,6 +197,19 @@ namespace IronFauna.Menu
             SnapCamera();
         }
 
+        /// <summary>Turns off the showcase stage, floor, turntable, and studio lights when entering a brawl.</summary>
+        public void HideForMatch()
+        {
+            enabled = false;
+            foreach (string n in new[] { "Turntable", "TurntableHazardRing", "BlueprintFloor" })
+            {
+                var t = transform.Find(n);
+                if (t != null) t.gameObject.SetActive(false);
+            }
+            foreach (var l in GetComponentsInChildren<Light>(true))
+                if (l != null) l.enabled = false;
+        }
+
         private void Update()
         {
             float dt = Time.unscaledDeltaTime;

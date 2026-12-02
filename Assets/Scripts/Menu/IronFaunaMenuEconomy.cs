@@ -1311,6 +1311,25 @@ namespace IronFauna.Menu
 
         // ------------------------------------------------------------------ 4. COACH STUDIO: see IronFaunaMenuCoachShop.cs (coach shop, identity, pilot upgrades)
 
+        /// <summary>"Upper Arm Front" -> "UPPER ARM", "Foot Back (Heel)" -> "FOOT".</summary>
+        private static string SlotPartName(string label)
+        {
+            string u = label.ToUpperInvariant();
+            int cut = u.IndexOf(" FRONT", StringComparison.Ordinal);
+            if (cut < 0) cut = u.IndexOf(" BACK", StringComparison.Ordinal);
+            return cut > 0 ? u.Substring(0, cut).Trim() : u.Trim();
+        }
+
+        /// <summary>Whatever follows FRONT / BACK in a slot label ("Foot Front (Toe)" -> " (TOE)").</summary>
+        private static string SlotSideSuffix(string label)
+        {
+            string u = label.ToUpperInvariant();
+            int f = u.IndexOf(" FRONT", StringComparison.Ordinal), b = u.IndexOf(" BACK", StringComparison.Ordinal);
+            if (f >= 0) return u.Substring(f + 6);
+            if (b >= 0) return u.Substring(b + 5);
+            return "";
+        }
+
         // ------------------------------------------------------------------ 6. SHOP SCREEN: UNIFIED SLOT PART BROWSER (3 WEIGHT TIERS + COLOR-CODED FRONT/BACK)
         private void BuildUnifiedSlotStorePage(Transform pages, Tab tab, SlotRow[] rows)
         {
@@ -1319,18 +1338,32 @@ namespace IronFauna.Menu
             _tabPages[tab] = page.gameObject;
             if (rows.Length > 0) _activeSlotPerTab[tab] = rows[0].slot;
 
-            bool twoRows = rows.Length > 4;
-            float pickerH = twoRows ? 98f : 52f;
+            // Slot picker (owner 2026-12-01: "organize this better, orange on the bottom and blue on the top, add named
+            // sections for each"): one named section per body part, FRONT shell (cyan) on top, BACK shell (orange) under it.
+            var parts = new List<(string name, SlotRow? front, SlotRow? back)>();
+            foreach (var r in rows)
+            {
+                string part = SlotPartName(r.label);
+                int gi = parts.FindIndex(g => g.name == part);
+                if (gi < 0) { parts.Add((part, null, null)); gi = parts.Count - 1; }
+                var g0 = parts[gi];
+                if (MechLoadout.IsFrontSlot(r.slot)) g0.front = r; else g0.back = r;
+                parts[gi] = g0;
+            }
+
+            const float headerH = 26f, btnH = 40f, gap = 4f;
+            float pickerH = headerH + gap + btnH + gap + btnH + 6f;
             var pickerBox = MenuUI.NewRect(page, "SlotPicker");
             MenuUI.Place(pickerBox, new Vector2(0f, 1f), Vector2.one, new Vector2(0f, -pickerH), Vector2.zero);
+            var ph = MenuUI.HStack(pickerBox.gameObject, 10f, 0); ph.childForceExpandWidth = true;
 
-            void SetupSlotButton(Transform parent, SlotRow r, float height, float minW, int fontSize)
+            void SlotButton(Transform section, SlotRow r, float top, int fontSize)
             {
                 bool isFront = MechLoadout.IsFrontSlot(r.slot);
                 Color sideCol = isFront ? IronFaunaPalette.CyanEnergy : IronFaunaPalette.OrangeJointCore;
-                string btnLbl = (isFront ? "▲ " : "▼ ") + r.label.ToUpperInvariant();
-                var btn = MenuUI.CreateButton(parent, btnLbl, fontSize, IronFaunaPalette.UiButton, sideCol, IronFaunaPalette.UiText, () => FocusSlotInTab(tab, r.slot));
-                MenuUI.Size(btn, height, minW, 1f);
+                string btnLbl = (isFront ? "▲ FRONT" : "▼ BACK") + SlotSideSuffix(r.label);
+                var btn = MenuUI.CreateButton(section, btnLbl, fontSize, IronFaunaPalette.UiButton, sideCol, IronFaunaPalette.UiText, () => FocusSlotInTab(tab, r.slot));
+                MenuUI.Place((RectTransform)btn.transform, new Vector2(0f, 1f), Vector2.one, new Vector2(4f, -(top + btnH)), new Vector2(-4f, -top));
                 var stripe = MenuUI.Panel(btn.transform, "SideBar", sideCol);
                 stripe.raycastTarget = false;
                 MenuUI.Place(stripe.rectTransform, Vector2.zero, new Vector2(0f, 1f), Vector2.zero, new Vector2(7f, 0f));
@@ -1338,29 +1371,30 @@ namespace IronFauna.Menu
                 if (t != null)
                 {
                     t.rectTransform.offsetMin = new Vector2(14f, 0f);
-                    MenuUI.Fit(t, 12);
+                    MenuUI.Fit(t, 11);
                 }
                 _slotPickerButtons[r.slot] = btn.targetGraphic as Image;
                 _slotPickerTexts[r.slot] = t;
             }
 
-            if (twoRows)
+            foreach (var g in parts)
             {
-                int half = (rows.Length + 1) / 2;
-                var rowA = MenuUI.NewRect(pickerBox, "RowA");
-                MenuUI.Place(rowA, new Vector2(0f, 0.52f), Vector2.one, Vector2.zero, Vector2.zero);
-                var hA = MenuUI.HStack(rowA.gameObject, 6f, 0); hA.childForceExpandWidth = true;
-                var rowB = MenuUI.NewRect(pickerBox, "RowB");
-                MenuUI.Place(rowB, Vector2.zero, new Vector2(1f, 0.48f), Vector2.zero, Vector2.zero);
-                var hB = MenuUI.HStack(rowB.gameObject, 6f, 0); hB.childForceExpandWidth = true;
-                for (int i = 0; i < rows.Length; i++)
-                    SetupSlotButton(i < half ? rowA : rowB, rows[i], 46f, 40f, 18);
-            }
-            else
-            {
-                var h = MenuUI.HStack(pickerBox.gameObject, 8f, 0); h.childForceExpandWidth = true;
-                foreach (var r in rows)
-                    SetupSlotButton(pickerBox, r, 50f, 60f, 20);
+                var section = MenuUI.NewRect(pickerBox, "Part_" + g.name);
+                MenuUI.Size(section, pickerH, 120f, 1f);
+                var bg = MenuUI.Panel(section, "SectionBg", IronFaunaPalette.WithAlpha(IronFaunaPalette.DarkIron, 0.72f));
+                bg.raycastTarget = false;
+                MenuUI.Fill(bg.rectTransform);
+
+                var title = MenuUI.Label(section, g.name, 17, IronFaunaPalette.UiAccent, TextAnchor.MiddleCenter, FontStyle.Bold);
+                title.raycastTarget = false;
+                MenuUI.Place(title.rectTransform, new Vector2(0f, 1f), Vector2.one, new Vector2(6f, -headerH), new Vector2(-6f, 0f));
+                MenuUI.Fit(title, 11);
+                var rule = MenuUI.Panel(section, "TitleRule", IronFaunaPalette.WithAlpha(IronFaunaPalette.UiAccent, 0.35f));
+                rule.raycastTarget = false;
+                MenuUI.Place(rule.rectTransform, new Vector2(0f, 1f), Vector2.one, new Vector2(10f, -headerH - 1f), new Vector2(-10f, -headerH + 1f));
+
+                if (g.front.HasValue) SlotButton(section, g.front.Value, headerH + gap, 17);
+                if (g.back.HasValue) SlotButton(section, g.back.Value, headerH + gap + btnH + gap, 17);
             }
 
             // 3 Weight Tiers Bar: LIGHT | MEDIUM | HEAVY
