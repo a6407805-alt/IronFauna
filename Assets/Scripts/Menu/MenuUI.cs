@@ -124,6 +124,28 @@ namespace IronFauna.Menu
             return btn;
         }
 
+        /// <summary>Updates a uGUI Button's normal/hover colors without multiplying a dark Image tint over ColorBlock.</summary>
+        public static void SetButtonColors(Image img, Color normal, Color hover)
+        {
+            if (img == null) return;
+            img.color = IronFaunaPalette.UiNeutral;
+            var btn = img.GetComponent<Button>();
+            if (btn != null)
+            {
+                var colors = btn.colors;
+                colors.normalColor = normal;
+                colors.highlightedColor = hover;
+                colors.pressedColor = IronFaunaPalette.Lerp(hover, IronFaunaPalette.UiPanel, 0.25f);
+                colors.selectedColor = normal;
+                colors.disabledColor = IronFaunaPalette.WithAlpha(normal, 0.35f);
+                btn.colors = colors;
+            }
+            else
+            {
+                img.color = normal;
+            }
+        }
+
         /// <summary>Makes a single-line label shrink (never grow past its authored size) to fit its rect.</summary>
         public static AutoFitText Fit(Text text, int minSize = 10, float fill = 0.92f)
         {

@@ -722,7 +722,7 @@ namespace IronFauna.Boxing
             _bodyRestPos = _b.bodyRoot.localPosition;
             _bodyRestRot = _b.bodyRoot.localRotation;
             _headRestRot = _b.headRoot != null ? _b.headRoot.localRotation : Quaternion.identity;
-            float bodyY = _b.HipHeight + 0.82f;
+            float bodyY = _b.bodyRoot.localPosition.y;
             _neckB = _b.NeckHeight - bodyY;
             _chestB = _b.ChestHeight - bodyY;
 
@@ -1282,9 +1282,25 @@ namespace IronFauna.Boxing
             Spring(ref _yaw, ref _yawVel, yawTarget, torsoHz, 0.62f, dt);
             Spring(ref _pitch, ref _pitchVel, pitchTarget, 4f, 0.55f, dt);
             Spring(ref _roll, ref _rollVel, rollTarget, 3.5f, 0.55f, dt);
-            // the hips are the walk cycle's (MechGaitAnimator); punches, dips and hits move the upper body only
+            // ---------------- upper body & rigid pelvis:
+            // Pelvis crossbar + HipHubs stay 100% FIXED together on visualRoot; combat knee-bob, crouch, slip, lunge,
+            // hit jolt, and jump rise translate the rigid pelvis and immediately re-solve both legs around the fixed
+            // HipHub sockets via 2-bone IK. Upper torso (bodyRoot) stays LOCKED at WaistHub (0.0mm waist separation!)
+            // and rotates purely in pitch/yaw/roll at the mechanical waist swivel ring!
             SpecialDrive(out float spinDeg, out float rise);
-            _b.bodyRoot.localPosition = _bodyRestPos + new Vector3(root.x, (_bodyY + crouch) + _jolt.y, root.z) + Vector3.up * rise;
+            Vector3 pelvisOffset = new Vector3(
+                Mathf.Clamp(root.x, -0.24f, 0.24f),
+                Mathf.Clamp((_bodyY + crouch) + _jolt.y, -0.95f, 0.35f) + rise,
+                Mathf.Clamp(root.z, -0.28f, 0.36f));
+            if (_gait != null)
+            {
+                _gait.ApplyCombatPelvisAndSolveLegs(pelvisOffset, _gait.combatPelvisAngles);
+            }
+            else if (_b.visualRoot != null)
+            {
+                _b.visualRoot.localPosition = pelvisOffset;
+            }
+            _b.bodyRoot.localPosition = _bodyRestPos;
             _b.bodyRoot.localRotation = Quaternion.Euler(_pitch + _jolt.z * 12f, _yaw + spinDeg * sgn, _roll - _jolt.x * 14f) * _bodyRestRot;
 
             // ---------------- head: keeps eyes on the opponent, snaps on hits

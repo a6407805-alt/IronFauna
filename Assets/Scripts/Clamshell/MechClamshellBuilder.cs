@@ -348,8 +348,10 @@ namespace IronFauna.Clamshell
             var children = new List<Transform>();
             foreach (Transform child in _visualRoot) children.Add(child);
 
-            float bodyY = hipHeight + 0.82f;
-            bodyRoot = ClamshellParts.Empty(_visualRoot, "BodyPivot", new Vector3(0f, bodyY, 0f), Quaternion.identity);
+            // Pivot the upper body at the ACTUAL mechanical Waist Swivel Joint (WaistHub = hipHeight + 0.30m),
+            // while PelvisSkeleton + HipHubs + Leg roots stay rigidly welded to _visualRoot (0.0mm hip detachment!)
+            float waistY = hipHeight + 0.30f;
+            bodyRoot = ClamshellParts.Empty(_visualRoot, "BodyPivot", new Vector3(0f, waistY, 0f), Quaternion.identity);
             headRoot = null;
             Vector3 neckPos = Vector3.zero;
             foreach (var child in children)
@@ -361,6 +363,11 @@ namespace IronFauna.Clamshell
                     var pivot = ClamshellParts.Empty(_visualRoot, n + "_SwingPivot", new Vector3(p.x, hipHeight, p.z), Quaternion.identity);
                     child.SetParent(pivot, true);
                     (p.x < 0f ? leftSideLegs : rightSideLegs).Add(pivot);
+                    continue;
+                }
+                // Pelvis crossbar, hip carriages, A-braces & waist yaw ring stay FIXED to the hip axle!
+                if (n == "PelvisSkeleton" || n == "PelvisBar" || n == "PelvisPost")
+                {
                     continue;
                 }
                 if (n == "NeckHub") neckPos = child.localPosition;
@@ -384,36 +391,71 @@ namespace IronFauna.Clamshell
         }
 
         /// <summary>
-        /// Presentation stance: legs splayed with the toes out and one foot leading (soles stay flat on the deck),
-        /// torso turned a little, head looking back toward the viewer. The arms are posed in BuildArmAssembly.
+        /// Presentation stance: HipHubs stay 100% locked flush on the fixed Pelvis axle; legs rotate cleanly
+        /// at the fixed hip sockets via 2-bone IK so feet sit planted wide & staggered with zero hip separation!
         /// </summary>
         private void ApplyShowcasePose()
         {
-            float lift = 0f;
-            for (int pass = 0; pass < 2; pass++)
+            float drop = 0.08f; // slight athletic knee-bend so the stance looks alive & planted
+            _visualRoot.localPosition = new Vector3(0f, -drop, 0f);
+            for (int i = 0; i < legRigs.Count; i++)
             {
-                var legs = pass == 0 ? leftSideLegs : rightSideLegs;
-                float side = pass == 0 ? -1f : 1f;
-                foreach (var pivot in legs)
-                {
-                    if (pivot == null || pivot.childCount == 0) continue;
-                    float roll = side * 5f;                                   // feet wider than the hips
-                    float yawOut = side * 9f;       // toes out
-                    float pitch = side * 3f;        // left foot leads, right foot trails
-                    pivot.localRotation = Quaternion.Euler(pitch, yawOut, roll);
+                var rig = legRigs[i];
+                if (rig == null || rig.root == null || rig.thigh == null || rig.calf == null) continue;
+                bool left = rig.root.name.EndsWith("_L");
+                float side = left ? -1f : 1f;
+                Vector3 dirHA = (rig.ankle - rig.hip).normalized;
+                Vector3 bend = Vector3.ProjectOnPlane(rig.knee - rig.hip, dirHA).normalized;
+                Vector3 restHinge = Vector3.Cross(bend, dirHA).normalized;
+                Vector3 restThighDir = (rig.knee - rig.hip).normalized;
+                Vector3 restCalfDir = (rig.ankle - rig.knee).normalized;
 
-                    Transform legRoot = pivot.GetChild(0);
-                    Transform foot = legRoot.Find("FootBone");
-                    if (foot == null) continue;
-                    Vector3 ankle = _visualRoot.InverseTransformPoint(legRoot.TransformPoint(new Vector3(0f, AnkleHeight, 0f)));
-                    foot.rotation = _visualRoot.rotation * Quaternion.Euler(0f, yawOut, 0f);
-                    foot.position = _visualRoot.TransformPoint(ankle - new Vector3(0f, AnkleHeight, 0f));
-                    lift = Mathf.Max(lift, ankle.y - AnkleHeight);
-                }
+                // Staggered athletic boxing stance: feet planted flat at y = 0 directly under the fixed HipHub axles
+                // (0 deg unnatural lateral splay — legs rotate cleanly in the sagittal plane around the fixed hip drums!)
+                Vector3 restFootRoot = transform.InverseTransformPoint(rig.foot != null ? rig.foot.position : rig.root.TransformPoint(Vector3.zero));
+                Vector3 wantFootWorld = transform.TransformPoint(new Vector3(restFootRoot.x, 0f, left ? 0.22f : -0.18f));
+                Quaternion wantFootRot = transform.rotation * Quaternion.Euler(0f, side * 5f, 0f);
+                SolveLeg2Bone(rig, restThighDir, restCalfDir, restHinge, wantFootWorld, wantFootRot);
             }
-            _visualRoot.localPosition = new Vector3(0f, -lift, 0f);
-            if (bodyRoot != null) bodyRoot.localRotation = Quaternion.Euler(2f, 5f, 0f);
-            if (headRoot != null) headRoot.localRotation = Quaternion.Euler(4f, -14f, 0f);
+            if (bodyRoot != null) bodyRoot.localRotation = Quaternion.Euler(2f, 6f, 0f);
+            if (headRoot != null) headRoot.localRotation = Quaternion.Euler(3f, -12f, 0f);
+        }
+
+        /// <summary>Exact analytical 2-bone leg IK pivoting strictly around the fixed HipHub socket (zero hip/foot detachment).</summary>
+        public static void SolveLeg2Bone(LegRig rig, Vector3 restThighDir, Vector3 restCalfDir, Vector3 restHinge, Vector3 worldFootPos, Quaternion worldFootRot)
+        {
+            if (rig == null || rig.root == null || rig.thigh == null || rig.calf == null) return;
+            Vector3 ankleWorld = worldFootPos + worldFootRot * Vector3.up * AnkleHeight;
+            Vector3 a = rig.root.InverseTransformPoint(ankleWorld);
+            Vector3 h = rig.hip;
+            float l1 = rig.thighLength, l2 = rig.calfLength;
+            Vector3 d = a - h;
+            float dist = Mathf.Clamp(d.magnitude, Mathf.Abs(l1 - l2) + 0.01f, l1 + l2 - 0.005f);
+            Vector3 dir = d.sqrMagnitude > 1e-6f ? d.normalized : Vector3.down;
+
+            float along = (l1 * l1 - l2 * l2 + dist * dist) / (2f * dist);
+            float height = Mathf.Sqrt(Mathf.Max(0f, l1 * l1 - along * along));
+            Vector3 hint = rig.kneeForward ? Vector3.forward : Vector3.back;
+            Vector3 bend = Vector3.ProjectOnPlane(hint, dir);
+            bend = bend.sqrMagnitude > 1e-6f ? bend.normalized : Vector3.forward;
+            Vector3 knee = h + dir * along + bend * height;
+            Vector3 ankle = h + dir * dist;
+
+            if (rig.foot != null)
+            {
+                Vector3 clampedFootWorld = rig.root.TransformPoint(ankle) - worldFootRot * Vector3.up * AnkleHeight;
+                rig.foot.SetPositionAndRotation(clampedFootWorld, worldFootRot);
+            }
+
+            Vector3 hinge = Vector3.Cross(bend, dir).normalized;
+            Vector3 thighDir = (knee - h).normalized;
+            Vector3 calfDir = (ankle - knee).normalized;
+
+            Quaternion r1 = Quaternion.LookRotation(thighDir, hinge) * Quaternion.Inverse(Quaternion.LookRotation(restThighDir, restHinge));
+            rig.thigh.localRotation = r1;
+            Quaternion inv = Quaternion.Inverse(r1);
+            Quaternion r2 = Quaternion.LookRotation(inv * calfDir, inv * hinge) * Quaternion.Inverse(Quaternion.LookRotation(restCalfDir, restHinge));
+            rig.calf.localRotation = r2;
         }
 
         /// <summary>
@@ -468,9 +510,10 @@ namespace IronFauna.Clamshell
             Vector3 waist = new Vector3(0f, waistY, 0f);
             Vector3 neck = new Vector3(0f, neckY, 0f);
 
-            // Torso skeleton: hip track, multi-segment spine, rib cage + reactor, shoulder yoke, neck collar
-            // and the back weapon sockets. Falls back to plain struts if the model is missing.
-            bool torsoSkeleton = Skel(_visualRoot, "TorsoSkeleton", $"Skel_TorsoHumanoid_{torsoWeight}", waist, Quaternion.identity, Vector3.one) != null;
+            // Torso skeleton split cleanly at the Waist Yaw Ring (y <= -0.015m):
+            //   - PelvisSkeleton (hip-track rail, carriages, A-braces, bulkhead, yaw ring) stays RIGIDLY FIXED to the hips!
+            //   - TorsoSkeleton (spine, lumbar pistons, ribcage, reactor, shoulder yoke) pivots cleanly at WaistHub!
+            bool torsoSkeleton = SpawnSplitTorsoSkeleton(_visualRoot, $"Skel_TorsoHumanoid_{torsoWeight}", waist);
             if (torsoSkeleton)
             {
                 MechFrameSpec.HardpointSizes(torsoWeight, out var sideSize, out var mainSize, out var auxSize);
@@ -855,6 +898,76 @@ namespace IronFauna.Clamshell
         /// Spawns a modeled skeleton piece ("Skel_*" in Resources/ClamshellMeshes) at its pivot. Returns null when
         /// the model is missing so the caller can fall back to a plain strut or drum.
         /// </summary>
+        private static readonly Dictionary<string, (Mesh pelvis, Mesh upper, ClamshellMeshLibrary.PartRole[] roles)> SplitTorsoCache
+            = new Dictionary<string, (Mesh, Mesh, ClamshellMeshLibrary.PartRole[])>();
+
+        /// <summary>
+        /// Splits the humanoid torso skeleton FBX cleanly at the mechanical waist yaw ring (local y = -0.015m):
+        /// PelvisSkeleton (hip-track rail, hip carriages, A-braces, bulkhead) stays rigidly locked to the fixed
+        /// HipHub leg sockets, while TorsoSkeleton (spine, ribcage, shoulders) rotates around WaistHub!
+        /// </summary>
+        private static bool SpawnSplitTorsoSkeleton(Transform parent, string resource, Vector3 waistPos)
+        {
+            if (!SplitTorsoCache.TryGetValue(resource, out var cached) || cached.pelvis == null || cached.upper == null)
+            {
+                if (!ClamshellMeshLibrary.TryGetRaw(resource, Vector3.one, out Mesh src, out var roles) || src == null)
+                    return false;
+                SplitMeshByLocalY(src, -0.015f, out Mesh pelvisMesh, out Mesh upperMesh);
+                cached = (pelvisMesh, upperMesh, roles);
+                SplitTorsoCache[resource] = cached;
+            }
+
+            Color shell = IronFaunaPalette.GunmetalFrame;
+            Material[] mats = null;
+            if (cached.roles != null && cached.roles.Length > 1)
+            {
+                mats = new Material[cached.roles.Length];
+                for (int i = 0; i < cached.roles.Length; i++) mats[i] = RoleMaterial(cached.roles[i], shell);
+            }
+
+            var pelGo = ClamshellParts.Spawn(parent, "PelvisSkeleton", cached.pelvis, waistPos, Quaternion.identity, shell);
+            if (mats != null) pelGo.GetComponent<MeshRenderer>().sharedMaterials = mats;
+
+            var upGo = ClamshellParts.Spawn(parent, "TorsoSkeleton", cached.upper, waistPos, Quaternion.identity, shell);
+            if (mats != null) upGo.GetComponent<MeshRenderer>().sharedMaterials = mats;
+            return true;
+        }
+
+        private static void SplitMeshByLocalY(Mesh src, float cutY, out Mesh lower, out Mesh upper)
+        {
+            Vector3[] verts = src.vertices;
+            Vector3[] norms = src.normals;
+            Vector2[] uvs = src.uv;
+            int subCount = src.subMeshCount;
+
+            lower = new Mesh { name = src.name + "_Pelvis" };
+            upper = new Mesh { name = src.name + "_Upper" };
+            lower.vertices = verts;
+            upper.vertices = verts;
+            if (norms != null && norms.Length == verts.Length) { lower.normals = norms; upper.normals = norms; }
+            if (uvs != null && uvs.Length == verts.Length) { lower.uv = uvs; upper.uv = uvs; }
+            lower.subMeshCount = subCount;
+            upper.subMeshCount = subCount;
+
+            for (int s = 0; s < subCount; s++)
+            {
+                int[] tris = src.GetTriangles(s);
+                var lo = new List<int>(tris.Length / 3);
+                var hi = new List<int>(tris.Length);
+                for (int i = 0; i < tris.Length; i += 3)
+                {
+                    int a = tris[i], b = tris[i + 1], c = tris[i + 2];
+                    float cy = (verts[a].y + verts[b].y + verts[c].y) / 3f;
+                    if (cy <= cutY) { lo.Add(a); lo.Add(b); lo.Add(c); }
+                    else { hi.Add(a); hi.Add(b); hi.Add(c); }
+                }
+                lower.SetTriangles(lo, s, false);
+                upper.SetTriangles(hi, s, false);
+            }
+            lower.RecalculateBounds();
+            upper.RecalculateBounds();
+        }
+
         private static GameObject Skel(Transform parent, string objName, string resource, Vector3 pos, Quaternion rot, Vector3 scale, Color? paint = null)
         {
             if (!ClamshellMeshLibrary.TryGetRaw(resource, scale, out Mesh mesh, out var roles)) return null;

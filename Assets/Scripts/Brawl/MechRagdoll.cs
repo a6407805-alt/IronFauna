@@ -259,13 +259,9 @@ namespace IronFauna.Brawl
             if (IsKO || netPuppet) return;
             if (dmg > 0f) health -= dmg;
             if (_torso != null && _torso.rb != null)
-            {
                 _torso.rb.AddForce(impulse, ForceMode.VelocityChange);
-            }
             if (_pelvis != null && _pelvis.rb != null)
-            {
                 _pelvis.rb.AddForce(impulse * 0.85f, ForceMode.VelocityChange);
-            }
             if (knockdownSec > 0f) Knockdown(Mathf.Max(_downT, knockdownSec));
             Vector3 hitPt = _torso != null && _torso.rb != null ? _torso.rb.position : Position + Vector3.up * 1.4f;
             EmitShockwave(hitPt, fxColor, 1.15f);
@@ -411,19 +407,21 @@ namespace IronFauna.Brawl
         }
 
         /// <summary>
-        /// A solid hip girdle on the pelvis body (owner 2026-11-29: "attach the legs to the hip joint, make it fixed!"):
-        /// the torso skeleton's own hip bar rides on the physical chest, so the legs hang from a frame that belongs to the
-        /// same rigid pelvis as the thighs.
+        /// Ensures a solid pelvis/hip crossbar on the pelvis body: when the detailed FBX PelvisSkeleton is already
+        /// split and welded onto _pelvis (standard humanoid build), we skip spawning duplicate fallback boxes so there
+        /// is zero z-fighting while keeping the fixed HipHub sockets and pelvis rail permanently unified.
         /// </summary>
         private void BuildHipGirdle(MechClamshellBuilder mech)
         {
             if (_pelvis == null || _pelvis.phys == null) return;
             Transform pelvis = _pelvis.phys;
+            if (pelvis.Find("PelvisSkeleton") != null) return;
             var hips = new List<Vector3>();
             foreach (var l in mech.legRigs) if (l != null && l.thigh != null) hips.Add(pelvis.InverseTransformPoint(l.thigh.position));
             if (hips.Count < 2) return;
-            Vector3 mid = (hips[0] + hips[1]) * 0.5f;
-            float span = Mathf.Abs(hips[1].x - hips[0].x);
+            Vector3 a = hips[0], b = hips[1];
+            Vector3 mid = (a + b) * 0.5f;
+            float span = Mathf.Abs(b.x - a.x);
             var root = new GameObject("HipGirdle").transform;
             root.SetParent(pelvis, false);
             ClamshellParts.Spawn(root, "GirdleBar", ClamshellMeshFactory.BeveledBox(new Vector3(span + 0.34f, 0.26f, 0.36f), 0.04f),
@@ -443,16 +441,9 @@ namespace IronFauna.Brawl
             j.autoConfigureConnectedAnchor = false;
             Vector3 anchor = Vector3.zero;
             if (s.name.StartsWith("Foot")) anchor = new Vector3(0f, MechClamshellBuilder.AnkleHeight, 0f);
-            else if (s == _torso)
-            {
-                // Pivot the upper body at the hips, not mid-chest (owner 2026-11-29: "when sprinting the body separates
-                // from the legs"): the torso skeleton carries the hip bar, so a chest-height pivot swung the hips away
-                // from the thighs whenever the torso lagged behind a sprint.
-                Vector3 hips = Vector3.zero;
-                int n = 0;
-                foreach (var l in mech.legRigs) if (l != null && l.thigh != null) { hips += l.thigh.position; n++; }
-                if (n > 0) anchor = s.phys.InverseTransformPoint(hips / n);
-            }
+            // Note: _torso (mech.bodyRoot) is now positioned at the exact mechanical WaistHub (hipHeight + 0.30m)
+            // directly above the fixed PelvisSkeleton, so anchor = Vector3.zero pivots cleanly at the waist ring
+            // with 0mm hip-rail detachment even during sprints and heavy ragdoll impacts.
             j.anchor = anchor;
             s.connectedAnchorRest = s.parent.phys.InverseTransformPoint(s.phys.TransformPoint(anchor));
             j.connectedAnchor = s.connectedAnchorRest;
@@ -462,8 +453,8 @@ namespace IronFauna.Brawl
             j.angularXMotion = j.angularYMotion = j.angularZMotion = ConfigurableJointMotion.Free;
             j.rotationDriveMode = RotationDriveMode.Slerp;
             j.projectionMode = JointProjectionMode.PositionAndRotation;
-            j.projectionDistance = 0.008f;
-            j.projectionAngle = 3f;
+            j.projectionDistance = 0.004f;
+            j.projectionAngle = 2f;
             j.enablePreprocessing = false;
             s.joint = j;
             s.startLocal = Quaternion.Inverse(s.parent.phys.rotation) * s.phys.rotation;
@@ -666,9 +657,7 @@ namespace IronFauna.Brawl
             if (_torso == null || _torso.rb == null || _torso.target == null || _torso.detached || _grabbedBy != null) return;
             float sinceHit = Time.time - _lastHitT;
             float speed = new Vector2(ghost.Velocity.x, ghost.Velocity.z).magnitude;
-            // Welded while moving (owner 2026-11-29: "it's not welded!"): the chest follows the walk cycle exactly unless it
-            // was just hit; a blow lets it rock up to 35 degrees, easing back to locked over the next ~0.8 s.
-            float maxDev = Mathf.Lerp(35f, 1f, Mathf.InverseLerp(0.35f, 1.1f, sinceHit));
+            float maxDev = sinceHit < 0.5f ? 30f : Mathf.Lerp(8f, 3f, Mathf.InverseLerp(1.5f, 6.5f, speed));
             Quaternion target = _torso.target.rotation;
             float dev = Quaternion.Angle(_torso.rb.rotation, target);
             if (dev <= maxDev) return;

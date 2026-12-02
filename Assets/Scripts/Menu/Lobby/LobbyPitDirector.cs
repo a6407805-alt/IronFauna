@@ -309,15 +309,17 @@ namespace IronFauna.Menu.Lobby
             {
                 if (entries.Count >= PartySession.MaxMembers) break;
                 var pilot = m.pilot;
-                var l = pilot != null && pilot.loadout != null ? pilot.loadout : MechLoadout.Default();
+                var l = pilot != null && pilot.loadout != null ? pilot.loadout : MechLoadout.CreateWireframeStarter();
                 entries.Add((m.id, m.name, m.clan, pilot, l, m.gear));
                 if (!m.local && m.id > 0) _syncedMembers.Add(m.id);
             }
             if (entries.Count < 2)
             {
-                // alone: the pit's house sparring partner steps in (a random preset, roughly your weight)
+                // alone: the pit's house sparring partner matches your current League's armor level (bare frame in League 1!)
                 int preset = UnityEngine.Random.Range(0, MechLoadout.PresetCount);
                 var bot = MechLoadout.CreatePreset(preset, out string title, out _);
+                int leagueIdx = LeagueProgression.ActiveLeagueIndex(PilotStore.GaragePilot);
+                LeagueProgression.ApplyArmorCoverage(bot, LeagueProgression.BotArmorSlotsForLeague(leagueIdx, preset), preset);
                 float gear = Mathf.Clamp(entries.Count > 0 ? entries[0].gear * UnityEngine.Random.Range(0.85f, 1.1f) : 1f, 0.8f, 1.6f);
                 entries.Add((-1, "HOUSE: " + (string.IsNullOrEmpty(title) ? "SPARRING BOT" : title.ToUpperInvariant()), "PIT", null, bot, gear));
             }

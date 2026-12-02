@@ -253,6 +253,9 @@ namespace IronFauna.Core
             new PaintScheme("Jungle Stalker", JungleFront, JungleRear),
             new PaintScheme("Cobalt Lancer", CobaltFront, CobaltRear),
             new PaintScheme("Hazard Works", HazardYellow, GunmetalFrame),
+            new PaintScheme("Solar Gold", GoldTrim, CopperCoil),
+            new PaintScheme("Venom Acid", AcidVenom, JungleRear),
+            new PaintScheme("Void Rift", VoidEnergy, NightRear),
         };
 
         public static PaintScheme GetPaint(int index)

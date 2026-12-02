@@ -50,6 +50,9 @@ namespace IronFauna.Brawl
         public const byte PUpdatePilot = 12;// client -> host (reliable): updated pilot/loadout from lobby garage
         public const byte PParty = 13;      // host -> clients: title-screen party hub, pit sparring, wagers (PartySession)
         public const byte PPartyUp = 14;    // client -> host (reliable): party requests (wagers, new room after a promote)
+        public const byte PRoundAck = 15;   // client -> host (reliable): client finished building round N (ready for 3-2-1-FIGHT!)
+        public const byte PRoundGo = 16;    // host -> clients (reliable): synchronized 3-2-1-FIGHT! countdown start for round N
+        public const byte PResyncReq = 17;  // client -> host (reliable): client missed PSetup for round N, resend immediately!
 
         /// <summary>Most friends this room accepts (the title-screen party is a 4-player squad: 3).</summary>
         public int maxRemotePlayers = MaxRemotePlayers;
@@ -306,8 +309,8 @@ namespace IronFauna.Brawl
         {
             var settings = new NetworkSettings();
             settings.WithRelayParameters(ref data);
-            settings.WithFragmentationStageParameters(payloadCapacity: 32 * 1024);
-            settings.WithReliableStageParameters(windowSize: 64);
+            settings.WithFragmentationStageParameters(payloadCapacity: 64 * 1024);
+            settings.WithReliableStageParameters(windowSize: 128);
             _driver = NetworkDriver.Create(settings);
             _reliable = _driver.CreatePipeline(typeof(FragmentationPipelineStage), typeof(ReliableSequencedPipelineStage));
             _unreliable = _driver.CreatePipeline(typeof(FragmentationPipelineStage));
@@ -316,8 +319,8 @@ namespace IronFauna.Brawl
         private void CreateDirectDriver()
         {
             var settings = new NetworkSettings();
-            settings.WithFragmentationStageParameters(payloadCapacity: 32 * 1024);
-            settings.WithReliableStageParameters(windowSize: 64);
+            settings.WithFragmentationStageParameters(payloadCapacity: 64 * 1024);
+            settings.WithReliableStageParameters(windowSize: 128);
             _driver = NetworkDriver.Create(settings);
             _reliable = _driver.CreatePipeline(typeof(FragmentationPipelineStage), typeof(ReliableSequencedPipelineStage));
             _unreliable = _driver.CreatePipeline(typeof(FragmentationPipelineStage));
@@ -579,10 +582,44 @@ namespace IronFauna.Brawl
             ghost.intent = i;
         }
 
+        /// <summary>Resets every remote player's ready checkmark at the start of a new between-rounds ready-up sequence.</summary>
+        public void ResetAllReadyStates()
+        {
+            foreach (var p in Players) p.isReady = false;
+        }
+
+        /// <summary>Clears stale per-round input serials so old punches/slips never carry across rounds.</summary>
+        public void ResetPerRoundInputState()
+        {
+            _lastSentPunchSerial = -1;
+            _lastSentSlipSerial = -1;
+            foreach (var p in Players)
+            {
+                p.move = Vector2.zero;
+                p.guard = p.sprint = p.grab = p.crouch = p.sit = false;
+                p.lastPunch = PunchType.None;
+                p.lastSlip = 0;
+                p.appliedPunch = p.punchSerial;
+                p.appliedSlip = p.slipSerial;
+            }
+        }
+
         public void SendReady(bool ready)
         {
             if (role != BrawlNetRole.Client || !Ready) return;
             SendToHost(PLobbyReady, w => w.Write(ready), true);
+        }
+
+        public void SendRoundAck(int round)
+        {
+            if (role != BrawlNetRole.Client || !Ready) return;
+            SendToHost(PRoundAck, w => w.Write(round), true);
+        }
+
+        public void SendResyncRequest(int hostRound)
+        {
+            if (role != BrawlNetRole.Client || !Ready) return;
+            SendToHost(PResyncReq, w => w.Write(hostRound), true);
         }
 
         public void SendPilotUpdate()
@@ -690,23 +727,32 @@ namespace IronFauna.Brawl
             return _driver.EndSend(w) >= 0;
         }
 
-        public void SendToHost(byte type, Action<BinaryWriter> write, bool reliable)
+        public bool SendToHost(byte type, Action<BinaryWriter> write, bool reliable)
         {
-            if (role != BrawlNetRole.Client) return;
-            SendRaw(_toHost, reliable, Wrap(type, write));
+            if (role != BrawlNetRole.Client) return false;
+            return SendRaw(_toHost, reliable, Wrap(type, write));
         }
 
-        public void SendTo(RemotePlayer p, byte type, Action<BinaryWriter> write, bool reliable)
+        public bool SendTo(RemotePlayer p, byte type, Action<BinaryWriter> write, bool reliable)
         {
-            if (role != BrawlNetRole.Host || p == null) return;
-            SendRaw(p.conn, reliable, Wrap(type, write));
+            if (role != BrawlNetRole.Host || p == null) return false;
+            return SendRaw(p.conn, reliable, Wrap(type, write));
         }
 
-        public void SendToAll(byte type, Action<BinaryWriter> write, bool reliable)
+        public bool SendToAll(byte type, Action<BinaryWriter> write, bool reliable)
         {
-            if (role != BrawlNetRole.Host || Players.Count == 0) return;
+            if (role != BrawlNetRole.Host || Players.Count == 0) return false;
             byte[] bytes = Wrap(type, write);
-            foreach (var p in Players) SendRaw(p.conn, reliable, bytes);
+            bool ok = true;
+            foreach (var p in Players) if (!SendRaw(p.conn, reliable, bytes)) ok = false;
+            return ok;
+        }
+
+        public bool SendRawWrappedTo(RemotePlayer p, byte type, byte[] body, bool reliable)
+        {
+            if (role != BrawlNetRole.Host || p == null || body == null) return false;
+            byte[] wrapped = Wrap(type, w => w.Write(body));
+            return SendRaw(p.conn, reliable, wrapped);
         }
     }
 }

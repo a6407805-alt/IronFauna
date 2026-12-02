@@ -156,10 +156,14 @@ namespace IronFauna.Clamshell
             return l;
         }
 
-        /// <summary>Bare glowing wireframe endoskeleton starter: build your fighter piece by piece!</summary>
+        /// <summary>Bare glowing wireframe endoskeleton starter (Lightweight Division): build your fighter piece by piece!</summary>
         public static MechLoadout CreateWireframeStarter()
         {
-            var l = new MechLoadout();
+            var l = new MechLoadout
+            {
+                torsoWeight = MechWeightClass.Light,
+                legWeight = MechWeightClass.Light,
+            };
             for (int i = 0; i < SlotCount; i++) l.slotSets[i] = EmptySlot;
             return l;
         }
@@ -336,12 +340,12 @@ namespace IronFauna.Clamshell
 
         public static MechLoadout Load()
         {
-            if (!PlayerPrefs.HasKey(Key)) return MechLoadout.Default();
+            if (!PlayerPrefs.HasKey(Key)) return MechLoadout.CreateWireframeStarter();
             try
             {
                 string json = PlayerPrefs.GetString(Key);
                 var loadout = JsonUtility.FromJson<MechLoadout>(json);
-                if (loadout == null) return MechLoadout.Default();
+                if (loadout == null) return MechLoadout.CreateWireframeStarter();
                 if (!json.Contains("\"torsoWeight\""))
                 {
                     // Saved before weight classes existed: that frame is today's Medium.
@@ -352,7 +356,7 @@ namespace IronFauna.Clamshell
             }
             catch (ArgumentException)
             {
-                return MechLoadout.Default();
+                return MechLoadout.CreateWireframeStarter();
             }
         }
 

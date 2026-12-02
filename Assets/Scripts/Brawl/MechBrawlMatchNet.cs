@@ -35,6 +35,9 @@ namespace IronFauna.Brawl
         private bool _inLobbyGarage;
         private bool _clientLocalReady;
         private string _clientWaitingBanner = "";
+        private string _hostWaitingBanner = "";
+        private int _readyEpoch;
+        private int _clientReadyEpoch = -1;
         private string _lastNetStatusSeen = "";
         private bool _lastNetReadySeen;
         private bool _lastNetFailedSeen;
@@ -55,7 +58,20 @@ namespace IronFauna.Brawl
         private uint _clientLastSnapSeq;
         private readonly List<Fighter> _netOrder = new List<Fighter>();   // client: fighters in the host's order
 
+        // Lockstep round-start sync & 3-2-1-FIGHT! barrier (prevents multi-round desync!)
+        private byte[] _cachedSetupBody;
+        private readonly HashSet<int> _roundAckedIds = new HashSet<int>();
+        private bool _waitingForRoundSync;
+        private float _roundSyncElapsed;
+        private float _roundResendTimer;
+        private float _countdownTimer;
+        private int _lastCountdownNum = -1;
+        private float _clientResyncCooldown;
+        private bool IsRoundLocked => _waitingForRoundSync || _countdownTimer > 0f;
+
         private const float SnapshotInterval = 1f / 30f;
+        private const float RoundCountdownSeconds = 2.4f;
+        private const float RoundSyncTimeoutSeconds = 6.0f;
 
         private void PushLobbyNotice(string msg, bool showToastIfPlaying = true)
         {
@@ -112,6 +128,7 @@ namespace IronFauna.Brawl
                 PushLobbyNotice(msg, false);
                 UiSfx.Hover();
                 if (_inLobby && !_inLobbyGarage) RefreshLobbyUi();
+                else if (_bracketOverlay != null && _bracketOverlay.IsVisible) RefreshTournamentBracketUi();
                 BroadcastLobbyState();
             };
             _net.PlayerUpdated += p =>
@@ -119,6 +136,7 @@ namespace IronFauna.Brawl
                 PushLobbyNotice($"[*] {p.pilot.name} UPDATED ROBOT IN GARAGE", false);
                 UiSfx.Select();
                 if (_inLobby && !_inLobbyGarage) RefreshLobbyUi();
+                else if (_bracketOverlay != null && _bracketOverlay.IsVisible) RefreshTournamentBracketUi();
                 BroadcastLobbyState();
             };
             _net.PlayerLeft += p =>
@@ -127,19 +145,22 @@ namespace IronFauna.Brawl
                 string msg = $"[-] {p.pilot.name} LEFT THE GAME ({total}/8)";
                 PushLobbyNotice(msg, true);
                 UiSfx.Back();
+                _roundAckedIds.Remove(p.id);
                 foreach (var f in _fighters)
                 {
                     if (f.remote != p) continue;
                     f.remote = null;
                     f.pilot = null;
                     var ai = f.ghost != null ? f.ghost.GetComponent<MechBoxerAI>() : null;
-                    if (ai != null) ai.enabled = true;   // a bot takes over the robot
+                    if (ai != null) ai.enabled = !IsRoundLocked;   // a bot takes over the robot
                 }
                 if (_inLobby && !_inLobbyGarage) RefreshLobbyUi();
+                else if (_bracketOverlay != null && _bracketOverlay.IsVisible) RefreshTournamentBracketUi();
                 else if (!_inLobby) Banner($"{p.pilot.name} LEFT", 2f);
                 BroadcastLobbyState();
             };
             _net.HostPacket += OnHostPacket;
+            _net.ClientPacket += OnClientPacket;
             _net.Disconnected += () =>
             {
                 UiSfx.Back();
@@ -233,7 +254,7 @@ namespace IronFauna.Brawl
                 campaignAct = config.campaignAct,
                 localReady = _clientLocalReady,
                 localClientId = _net != null ? _net.MyClientId : -1,
-                waitingBanner = _clientWaitingBanner,
+                waitingBanner = NetHost ? _hostWaitingBanner : _clientWaitingBanner,
             };
             if (NetHost)
                 s.players.AddRange(BuildHostLobbyPlayers());
@@ -258,6 +279,97 @@ namespace IronFauna.Brawl
             return s;
         }
 
+        private bool AllRemotePlayersReady()
+        {
+            if (!NetHost || _net == null || _net.Players.Count == 0) return true;
+            foreach (var p in _net.Players) if (!p.isReady) return false;
+            return true;
+        }
+
+        private void CountReadyPlayers(out int ready, out int total)
+        {
+            ready = 1; // host counts as ready once they click launch
+            total = 1;
+            if (!NetHost || _net == null) return;
+            foreach (var p in _net.Players)
+            {
+                total++;
+                if (p.isReady) ready++;
+            }
+        }
+
+        /// <summary>Starts a fresh synchronized Ready-Up phase before a new round (resets every friend's Ready toggle).</summary>
+        private void BeginNewReadyUpSequence(string waitingBanner)
+        {
+            if (!NetHost || _net == null) return;
+            _readyEpoch++;
+            _net.ResetAllReadyStates();
+            _hostWaitingBanner = waitingBanner ?? "";
+            if (!string.IsNullOrEmpty(_hostWaitingBanner))
+                PushLobbyNotice($"[*] READY CHECK: {_hostWaitingBanner}", false);
+            BroadcastLobbyState(_hostWaitingBanner);
+        }
+
+        /// <summary>Online FFA / Team Brawl / Co-op: after every round, return everyone to the Ready-Up Lobby before the next round starts.</summary>
+        private void HostEnterNextRoundReadyLobby(string roundSummary)
+        {
+            if (!NetHost) return;
+            foreach (var f in _fighters)
+            {
+                if (f.physGo != null) Destroy(f.physGo);
+                if (f.ghostGo != null) Destroy(f.ghostGo);
+            }
+            _fighters.Clear();
+            _ragdollList.Clear();
+            _input = null;
+            DiscardArena();
+            _resetT = -1f;
+            _waitingForRoundSync = false;
+            _countdownTimer = 0f;
+            _cachedSetupBody = null;
+            _roundAckedIds.Clear();
+
+            string nextDesc = config.mode == BrawlGameMode.CoopCampaign && config.campaignAct < CampaignActTitles.Length
+                ? $"NEXT: {CampaignActTitles[config.campaignAct]}"
+                : $"NEXT ROUND  //  {BrawlTerrain.StageName(config.stage)}";
+            string banner = string.IsNullOrEmpty(roundSummary)
+                ? $"READY UP FOR {nextDesc}"
+                : $"{roundSummary}  —  READY UP ({nextDesc})";
+
+            MenuMusic.Play("menu_theme");
+            _inLobby = true;
+            if (_lobbyOverlay == null)
+            {
+                _lobbyOverlay = new BrawlLobbyOverlay();
+                _lobbyOverlay.Build(transform);
+            }
+            if (_pause != null)
+            {
+                _pause.lockCursorOnClose = false;
+                _pause.allowReturnToLobby = false;
+            }
+            if (_hudRoot != null) _hudRoot.gameObject.SetActive(false);
+            Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = true;
+
+            BeginNewReadyUpSequence(banner);
+            RefreshLobbyUi();
+        }
+
+        private void HostPingUnreadyPlayers()
+        {
+            if (!NetHost || _net == null) return;
+            var names = new List<string>();
+            foreach (var p in _net.Players) if (!p.isReady) names.Add(p.pilot != null ? p.pilot.name : $"FRIEND {p.id}");
+            if (names.Count == 0) return;
+            UiSfx.Back();
+            string who = string.Join(", ", names);
+            PushLobbyNotice($"[!] WAITING FOR READY UP: {who}", false);
+            BroadcastLobbyState();
+            if (_inLobby && !_inLobbyGarage) RefreshLobbyUi();
+            else if (_bracketOverlay != null && _bracketOverlay.IsVisible) RefreshTournamentBracketUi();
+        }
+
         private void RefreshLobbyUi()
         {
             if (_lobbyOverlay == null || !_inLobby || _inLobbyGarage) return;
@@ -266,11 +378,12 @@ namespace IronFauna.Brawl
                 state,
                 onCycleMode: HostCycleLobbyMode,
                 onCycleArenaOrAct: HostCycleLobbyArenaOrAct,
-                onStartMatch: HostStartFromLobby,
+                onStartMatch: () => HostStartFromLobby(false),
                 onToggleReady: ClientToggleReady,
                 onOpenGarage: () => OpenLobbyGarage(false),
                 onOpenPilots: () => OpenLobbyGarage(true),
-                onLeave: Exit);
+                onLeave: Exit,
+                onForceStart: () => HostStartFromLobby(true));
         }
 
         private void OpenLobbyGarage(bool openPilots = false)
@@ -370,9 +483,14 @@ namespace IronFauna.Brawl
             BroadcastLobbyState();
         }
 
-        private void HostStartFromLobby()
+        private void HostStartFromLobby(bool force = false)
         {
             if (!NetHost || !_net.Ready) return;
+            if (config.mode != BrawlGameMode.TournamentCampaign && !force && !AllRemotePlayersReady())
+            {
+                HostPingUnreadyPlayers();
+                return;
+            }
             if (_inLobbyGarage)
             {
                 _inLobbyGarage = false;
@@ -386,7 +504,9 @@ namespace IronFauna.Brawl
                 if (_tournament == null)
                 {
                     _tournament = new TournamentState();
-                    _tournament.GenerateNewBracket(_loadout);
+                    var p0 = PilotFor(0);
+                    if (p0 != null && p0.loadout != null) _loadout = p0.loadout.Clone();
+                    _tournament.GenerateNewBracket(_loadout, config.tournamentLeague, p0);
                 }
                 if (_bracketOverlay == null)
                 {
@@ -398,11 +518,11 @@ namespace IronFauna.Brawl
                     _repairBay = new TournamentRepairBay();
                     _repairBay.Build(transform);
                 }
-                BroadcastLobbyState($"HOST IN TOURNAMENT BRACKET — {_tournament.CurrentRoundName}");
-                ShowTournamentBracket();
+                ShowTournamentBracket(resetReadyCheck: true);
                 return;
             }
 
+            _hostWaitingBanner = "";
             if (_pause != null)
             {
                 _pause.lockCursorOnClose = true;
@@ -443,12 +563,15 @@ namespace IronFauna.Brawl
             RefreshLobbyUi();
         }
 
-        private void BroadcastLobbyState(string waitingBanner = "")
+        private void BroadcastLobbyState(string waitingBanner = null)
         {
             if (!NetHost || _net.Players.Count == 0) return;
+            if (waitingBanner != null) _hostWaitingBanner = waitingBanner;
+            string effectiveBanner = _hostWaitingBanner ?? "";
             var players = BuildHostLobbyPlayers();
             int feedStart = Mathf.Max(0, _lobbyFeed.Count - 6);
             int feedCount = _lobbyFeed.Count - feedStart;
+            int epoch = _readyEpoch;
             _net.SendToAll(MechBrawlNet.PLobbyState, w =>
             {
                 w.Write(_inLobby);
@@ -456,7 +579,8 @@ namespace IronFauna.Brawl
                 w.Write((byte)config.stage);
                 w.Write((byte)config.campaignAct);
                 w.Write(_net.JoinCode ?? "");
-                w.Write(waitingBanner ?? "");
+                w.Write(effectiveBanner);
+                w.Write(epoch);
                 w.Write((byte)players.Count);
                 foreach (var p in players)
                 {
@@ -481,7 +605,17 @@ namespace IronFauna.Brawl
             config.campaignAct = r.ReadByte();
             string code = r.ReadString();
             string waitBanner = r.ReadString();
+            int epoch = r.ReadInt32();
             int count = r.ReadByte();
+
+            // Whenever the host begins a brand-new round's Ready-Up phase, auto-reset our local Ready switch!
+            if (epoch != _clientReadyEpoch)
+            {
+                _clientReadyEpoch = epoch;
+                _clientLocalReady = false;
+                _waitingForRoundSync = false;
+                _countdownTimer = 0f;
+            }
 
             _clientLobbyPlayers.Clear();
             for (int i = 0; i < count; i++)
@@ -506,13 +640,26 @@ namespace IronFauna.Brawl
             {
                 if (!_inLobby)
                 {
+                    // Clean up previous round's arena/fighters when returning to Ready-Up Lobby between rounds
+                    foreach (var f in _fighters)
+                    {
+                        if (f.physGo != null) Destroy(f.physGo);
+                        if (f.ghostGo != null) Destroy(f.ghostGo);
+                    }
+                    _fighters.Clear();
+                    _ragdollList.Clear();
+                    _netOrder.Clear();
+                    _input = null;
+                    DiscardArena();
+                    _resetT = -1f;
                     _inLobby = true;
+                    MenuMusic.Play("menu_theme");
                     if (_pause != null)
-            {
-                _pause.lockCursorOnClose = false;
-                _pause.allowReturnToLobby = false;
-            }
-            if (_hudRoot != null) _hudRoot.gameObject.SetActive(false);
+                    {
+                        _pause.lockCursorOnClose = false;
+                        _pause.allowReturnToLobby = false;
+                    }
+                    if (_hudRoot != null) _hudRoot.gameObject.SetActive(false);
                     Cursor.lockState = CursorLockMode.None;
                     Cursor.visible = true;
                 }
@@ -606,10 +753,125 @@ namespace IronFauna.Brawl
         }
 
         // ------------------------------------------------------------------ host
-        private void HostNetTick()
+        private void SetFightersFrozen(bool frozen)
         {
             foreach (var f in _fighters)
-                if (f.remote != null && f.ghost != null && !f.out_) _net.ApplyIntent(f.remote, f.ghost);
+            {
+                if (f.ghost == null) continue;
+                var inp = f.ghost.GetComponent<MechBoxerPlayerInput>();
+                if (inp != null) inp.enabled = !frozen;
+                var ai = f.ghost.GetComponent<MechBoxerAI>();
+                if (ai != null)
+                {
+                    bool shouldRunAi = !frozen && !NetClient && !f.player && f.remote == null;
+                    ai.enabled = shouldRunAi;
+                }
+                if (frozen)
+                {
+                    f.ghost.intent = default;
+                }
+            }
+        }
+
+        private void OnClientPacket(MechBrawlNet.RemotePlayer p, byte type, byte[] body)
+        {
+            if (!NetHost || p == null || body == null) return;
+            using (var r = new BinaryReader(new MemoryStream(body)))
+            {
+                try
+                {
+                    if (type == MechBrawlNet.PRoundAck)
+                    {
+                        int ackRound = r.ReadInt32();
+                        if (ackRound == _netRound)
+                        {
+                            _roundAckedIds.Add(p.id);
+                        }
+                    }
+                    else if (type == MechBrawlNet.PResyncReq)
+                    {
+                        int wantRound = r.ReadInt32();
+                        if (!_inLobby && _cachedSetupBody != null && _fighters.Count > 0)
+                        {
+                            Debug.Log($"[IronFauna Net] Resyncing {p.pilot?.name} to round {_netRound} (requested {wantRound})");
+                            _net.SendRawWrappedTo(p, MechBrawlNet.PSetup, _cachedSetupBody, true);
+                            if (!_waitingForRoundSync)
+                            {
+                                float rem = Mathf.Max(0f, _countdownTimer);
+                                _net.SendTo(p, MechBrawlNet.PRoundGo, w => { w.Write(_netRound); w.Write(rem); }, true);
+                            }
+                        }
+                    }
+                }
+                catch (EndOfStreamException) { }
+            }
+        }
+
+        private void TickRoundSyncAndCountdown(float dt)
+        {
+            if (NetHost && _waitingForRoundSync)
+            {
+                _roundSyncElapsed += dt;
+                _roundResendTimer += dt;
+                int acked = 0;
+                int total = _net.Players.Count;
+                foreach (var p in _net.Players) if (_roundAckedIds.Contains(p.id)) acked++;
+
+                if (acked >= total || _roundSyncElapsed >= RoundSyncTimeoutSeconds)
+                {
+                    _waitingForRoundSync = false;
+                    _countdownTimer = RoundCountdownSeconds;
+                    _lastCountdownNum = -1;
+                    _net.SendToAll(MechBrawlNet.PRoundGo, w =>
+                    {
+                        w.Write(_netRound);
+                        w.Write(RoundCountdownSeconds);
+                    }, true);
+                }
+                else
+                {
+                    Banner($"SYNCING SQUAD  ({acked}/{total} LOADED)...", 0.4f, false);
+                    if (_roundResendTimer >= 0.9f && _cachedSetupBody != null)
+                    {
+                        _roundResendTimer = 0f;
+                        foreach (var p in _net.Players)
+                        {
+                            if (!_roundAckedIds.Contains(p.id))
+                                _net.SendRawWrappedTo(p, MechBrawlNet.PSetup, _cachedSetupBody, true);
+                        }
+                    }
+                }
+                return;
+            }
+
+            if (_countdownTimer > 0f)
+            {
+                _countdownTimer -= dt;
+                int num = Mathf.CeilToInt(_countdownTimer / (RoundCountdownSeconds / 3f));
+                if (num != _lastCountdownNum && num >= 1 && num <= 3)
+                {
+                    _lastCountdownNum = num;
+                    Banner($"READY... {num}", 0.75f, false);
+                    UiSfx.Hover();
+                }
+                if (_countdownTimer <= 0f)
+                {
+                    _countdownTimer = 0f;
+                    _lastCountdownNum = -1;
+                    SetFightersFrozen(false);
+                    Banner("FIGHT!", 1.2f, false);
+                    BoxingSfx.AnnouncerBell();
+                }
+            }
+        }
+
+        private void HostNetTick()
+        {
+            if (!IsRoundLocked)
+            {
+                foreach (var f in _fighters)
+                    if (f.remote != null && f.ghost != null && !f.out_) _net.ApplyIntent(f.remote, f.ghost);
+            }
 
             _snapAccum += Time.unscaledDeltaTime;
             if (_snapAccum < SnapshotInterval) return;
@@ -645,15 +907,24 @@ namespace IronFauna.Brawl
             }, false);
         }
 
-        /// <summary>Host: the arena seed and the roster of this round, so friends build exactly the same fight.</summary>
+        /// <summary>
+        /// Host: caches & sends the arena seed and roster for this round, freezes fighters in corners until
+        /// every connected client sends PRoundAck(round), then launches a synchronized 3-2-1-FIGHT! countdown.
+        /// </summary>
         private void BroadcastSetup()
         {
             _netRound++;
             _hostSnapSeq = 0;
-            foreach (var p in _net.Players) { p.appliedPunch = -1; p.appliedSlip = -1; }
-            if (_net.Players.Count == 0) return;
+            _net.ResetPerRoundInputState();
+            _roundAckedIds.Clear();
+            _roundSyncElapsed = 0f;
+            _roundResendTimer = 0f;
+            _countdownTimer = 0f;
+            _lastCountdownNum = -1;
+
             int round = _netRound;
-            _net.SendToAll(MechBrawlNet.PSetup, w =>
+            using (var ms = new MemoryStream(1024))
+            using (var w = new BinaryWriter(ms))
             {
                 w.Write(round);
                 w.Write((byte)config.mode);
@@ -673,7 +944,21 @@ namespace IronFauna.Brawl
                     w.Write(f.spawnYaw);
                     w.Write(f.remote != null ? f.remote.id : -1);
                 }
-            }, true);
+                w.Flush();
+                _cachedSetupBody = ms.ToArray();
+            }
+
+            if (_net.Players.Count == 0)
+            {
+                _waitingForRoundSync = false;
+                return;
+            }
+
+            // Lockstep barrier: freeze fighters until every client confirms they built this round!
+            _waitingForRoundSync = true;
+            SetFightersFrozen(true);
+            foreach (var p in _net.Players)
+                _net.SendRawWrappedTo(p, MechBrawlNet.PSetup, _cachedSetupBody, true);
         }
 
         // ------------------------------------------------------------------ client
@@ -689,6 +974,7 @@ namespace IronFauna.Brawl
                         case MechBrawlNet.PLobbyState: ClientApplyLobbyState(r); break;
                         case MechBrawlNet.PReturnLobby: ClientReturnToLobby(); break;
                         case MechBrawlNet.PSetup: ClientBuildRound(r); break;
+                        case MechBrawlNet.PRoundGo: ClientRoundGo(r); break;
                         case MechBrawlNet.PSnapshot: ClientApplySnapshot(r); break;
                         case MechBrawlNet.PBanner: Banner(r.ReadString(), r.ReadSingle(), false); break;
                         case MechBrawlNet.PHit: ClientShowHit(r); break;
@@ -699,6 +985,27 @@ namespace IronFauna.Brawl
                 {
                     Debug.LogWarning($"[IronFauna Net] Short packet (type {type}) ignored");
                 }
+            }
+        }
+
+        private void ClientRoundGo(BinaryReader r)
+        {
+            int round = r.ReadInt32();
+            float countdown = r.ReadSingle();
+            if (round != _clientRound) return;
+            _waitingForRoundSync = false;
+            if (countdown <= 0.05f)
+            {
+                _countdownTimer = 0f;
+                SetFightersFrozen(false);
+                Banner("FIGHT!", 1.2f, false);
+                BoxingSfx.AnnouncerBell();
+            }
+            else
+            {
+                _countdownTimer = countdown;
+                _lastCountdownNum = -1;
+                SetFightersFrozen(true);
             }
         }
 
@@ -785,13 +1092,18 @@ namespace IronFauna.Brawl
                 _playerCams[0].Snap();
             }
             _net.LocalGhost = mine != null ? mine.ghost : null;
+            _net.ResetPerRoundInputState();
             _clientRound = round;
             _clientLastSnapSeq = 0;
+            _waitingForRoundSync = true;
+            _countdownTimer = 0f;
+            SetFightersFrozen(true);
             Retarget();
+            _net.SendRoundAck(round);
             string bannerTitle = config.mode == BrawlGameMode.CoopCampaign && config.campaignAct < CampaignActTitles.Length
                 ? CampaignActTitles[config.campaignAct]
                 : BrawlTerrain.StageName(config.stage);
-            Banner(mine == null ? "SPECTATING: ARENA FULL" : bannerTitle, 2.0f, false);
+            Banner(mine == null ? "SPECTATING: ARENA FULL" : $"{bannerTitle}  —  SYNCING...", 2.0f, false);
             if (_announcer != null) _announcer.OnRoundStart(config.stage, config.mode, config.mode == BrawlGameMode.CoopCampaign ? bannerTitle : "");
         }
 
@@ -808,7 +1120,17 @@ namespace IronFauna.Brawl
                 ushort echoMs = r.ReadUInt16();
                 if (id == _net.MyClientId) { myEchoMs = echoMs; hasEcho = true; }
             }
-            if (round != _clientRound || snapSeq <= _clientLastSnapSeq) return;   // old round or out-of-order stale UDP packet
+            if (round != _clientRound)
+            {
+                // Auto self-healing resync: if the host moved to a newer round and we missed PSetup, immediately ask for it!
+                if (round > _clientRound && Time.unscaledTime >= _clientResyncCooldown)
+                {
+                    _clientResyncCooldown = Time.unscaledTime + 0.75f;
+                    _net.SendResyncRequest(round);
+                }
+                return;
+            }
+            if (snapSeq <= _clientLastSnapSeq) return;   // out-of-order stale UDP packet
             _clientLastSnapSeq = snapSeq;
             if (hasEcho && myEchoMs != 0)
             {
@@ -876,22 +1198,31 @@ namespace IronFauna.Brawl
             float damage = r.ReadSingle();
             int kos = r.ReadInt32();
             bool won = r.ReadBoolean();
+            int leagueCleared = r.BaseStream.Position + 4 <= r.BaseStream.Length ? r.ReadInt32() : -1;
             var pilot = IronFauna.Pilots.PilotStore.ForSlot(0);
             if (pilot == null) return;
             string line = IronFauna.Pilots.PilotUpgrades.AwardMatch(pilot, damage, kos, won);
+            if (leagueCleared >= 0)
+            {
+                string leagueReward = LeagueProgression.GrantLeagueCompletionRewards(pilot, leagueCleared);
+                if (!string.IsNullOrEmpty(leagueReward))
+                    line = string.IsNullOrEmpty(line) ? leagueReward : $"{line}\n{leagueReward}";
+            }
             if (line != null && _rewardText != null)
             {
                 _rewardText.text = line;
-                _rewardT = 5f;
+                _rewardT = 6f;
             }
         }
 
-        /// <summary>Client frame: no rules run here (the host decides hits, KOs and rounds), only the HUD.</summary>
+        /// <summary>Client frame: no rules run here (the host decides hits, KOs and rounds), only the HUD & synchronized countdown.</summary>
         private void ClientUpdate()
         {
+            TickRoundSyncAndCountdown(Time.unscaledDeltaTime);
             TickNetStatus();
             if (_fighters.Count > 0)
             {
+                TickWrestlingAndSpecials(Time.unscaledDeltaTime);
                 UpdateMoveLabel();
                 TickPopups(Time.unscaledDeltaTime);
                 _targetT -= Time.unscaledDeltaTime;

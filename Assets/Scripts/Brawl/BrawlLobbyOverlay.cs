@@ -80,7 +80,8 @@ namespace IronFauna.Brawl
             UnityAction onToggleReady,
             UnityAction onOpenGarage,
             UnityAction onOpenPilots,
-            UnityAction onLeave)
+            UnityAction onLeave,
+            UnityAction onForceStart = null)
         {
             if (_canvas == null || state == null) return;
 
@@ -218,7 +219,7 @@ namespace IronFauna.Brawl
                 }
                 else
                 {
-                    var tourneyNote = MenuUI.Label(stack, "FORMAT: 10-ROUND CO-OP LADDER (MINI-BOSS AT R5, GRAND MASTER AT R10)", 16, IronFaunaPalette.UiAccent, TextAnchor.MiddleLeft, FontStyle.Bold);
+                    var tourneyNote = MenuUI.Label(stack, "FORMAT: 5-LEAGUE CHAMPIONSHIP (BARE FRAMES TO MYTHIC — NEW PARTS UNLOCK EACH LEAGUE!)", 16, IronFaunaPalette.UiAccent, TextAnchor.MiddleLeft, FontStyle.Bold);
                     MenuUI.Size(tourneyNote, 48f);
                 }
             }
@@ -267,18 +268,38 @@ namespace IronFauna.Brawl
 
             if (state.isHost)
             {
+                if (!string.IsNullOrEmpty(state.waitingBanner))
+                {
+                    var hostWait = MenuUI.Panel(stack, "HostRoundBanner", IronFaunaPalette.WithAlpha(IronFaunaPalette.HazardYellow, 0.16f));
+                    MenuUI.Size(hostWait, 54f);
+                    var hwTxt = MenuUI.Label(hostWait.transform, state.waitingBanner, 16, IronFaunaPalette.HazardYellow, TextAnchor.MiddleCenter, FontStyle.Bold);
+                    MenuUI.Fill(hwTxt.rectTransform);
+                    MenuUI.Fit(hwTxt, 10);
+                }
+
                 int readyCount = 0;
                 foreach (var p in state.players) if (p.isReady) readyCount++;
+                bool allReady = count <= 1 || readyCount >= count;
                 string startLabel = !state.roomReady
                     ? "OPENING ROOM..."
                     : state.mode == BrawlGameMode.TournamentCampaign
                         ? "OPEN TOURNAMENT BRACKET"
-                        : count > 1 ? $"START MATCH  ({readyCount}/{count} READY)" : "START MATCH (WITH BOTS)";
+                        : count > 1
+                            ? (allReady ? $"ALL READY ({readyCount}/{count}) — START MATCH!" : $"WAITING FOR READY ({readyCount}/{count})")
+                            : "START MATCH (WITH BOTS)";
 
-                _startBtn = MenuUI.CreateButton(stack, startLabel, 24, IronFaunaPalette.CrimsonFront, IronFaunaPalette.OrangeJointCore, IronFaunaPalette.UiText, onStartMatch);
-                MenuUI.Size(_startBtn, 68f);
+                Color startBg = allReady ? IronFaunaPalette.CrimsonFront : IronFaunaPalette.Lerp(IronFaunaPalette.UiButton, IronFaunaPalette.OrangeJointCore, 0.45f);
+                _startBtn = MenuUI.CreateButton(stack, startLabel, 22, startBg, IronFaunaPalette.OrangeJointCore, IronFaunaPalette.UiText, onStartMatch);
+                MenuUI.Size(_startBtn, 64f);
                 _startBtnLabel = _startBtn.GetComponentInChildren<Text>();
+                if (_startBtnLabel != null) MenuUI.Fit(_startBtnLabel, 12);
                 _startBtn.interactable = state.roomReady;
+
+                if (state.roomReady && count > 1 && !allReady && state.mode != BrawlGameMode.TournamentCampaign && onForceStart != null)
+                {
+                    var forceBtn = MenuUI.CreateButton(stack, "FORCE START (SKIP READY)", 15, IronFaunaPalette.UiButton, IronFaunaPalette.CrimsonFront, IronFaunaPalette.UiTextDim, onForceStart);
+                    MenuUI.Size(forceBtn, 36f);
+                }
             }
             else
             {
@@ -400,7 +421,7 @@ namespace IronFauna.Brawl
             {
                 case BrawlGameMode.TeamBrawl: return "4v4 SQUAD BRAWL";
                 case BrawlGameMode.CoopCampaign: return "7-ACT CO-OP CAMPAIGN";
-                case BrawlGameMode.TournamentCampaign: return "10-ROUND TOURNAMENT";
+                case BrawlGameMode.TournamentCampaign: return "FIGHTING LEAGUES";
                 default: return "8P FREE-FOR-ALL";
             }
         }

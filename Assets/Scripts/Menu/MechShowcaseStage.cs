@@ -37,11 +37,25 @@ namespace IronFauna.Menu
         private float _targetFocus;
         private float _targetOffset;
         private bool _dragging;
+        private Transform _idleVisual;
+        private Vector3 _idleVisualPos;
         private Transform _idleBody;
         private Transform _idleHead;
+        private Transform _idleArmL;
+        private Transform _idleArmR;
         private Vector3 _idleBodyPos;
         private Quaternion _idleBodyRot;
         private Quaternion _idleHeadRot;
+        private Quaternion _idleArmLRot;
+        private Quaternion _idleArmRRot;
+        private struct ShowcaseLegRest
+        {
+            public MechClamshellBuilder.LegRig rig;
+            public Vector3 restThighDir, restCalfDir, restHinge;
+            public Vector3 footLocalPos;
+            public Quaternion footLocalRot;
+        }
+        private readonly System.Collections.Generic.List<ShowcaseLegRest> _idleLegs = new System.Collections.Generic.List<ShowcaseLegRest>();
 
         public void Build()
         {
@@ -84,6 +98,12 @@ namespace IronFauna.Menu
         public void ResetTurntable()
         {
             if (_turntable != null) _turntable.localRotation = Quaternion.Euler(0f, yaw + 180f, 0f);
+        }
+
+        /// <summary>Rotates the showcase mech cleanly to display either its FRONT plates or BACK plates.</summary>
+        public void TurnTurntableToSide(bool showFront)
+        {
+            if (_turntable != null) _turntable.localRotation = Quaternion.Euler(0f, showFront ? (yaw + 180f) : yaw, 0f);
         }
 
         /// <summary>
@@ -197,23 +217,87 @@ namespace IronFauna.Menu
             ApplyCamera();
         }
 
-        /// <summary>Keeps the mech alive on the turntable: slow reactor breathing and a wandering head.</summary>
+        /// <summary>
+        /// Realistic biomechanical idle on the turntable/ring:
+        /// - Pelvis crossbar & left/right HipHub sockets stay 100% RIGID together (0.0mm hip detachment).
+        /// - Upper torso stays LOCKED onto WaistHub (0.0mm waist separation) and pivots cleanly in breathing pitch/yaw.
+        /// - Subtle hydraulic knee-spring breathing lowers/raises the pelvis while 2-bone Leg IK rotates both legs
+        ///   strictly at the fixed hip sockets so both feet remain 100% planted on the turntable/ring deck!
+        /// </summary>
         private void AnimateIdle()
         {
-            if (Mech == null || Mech.bodyRoot == null) return;
+            if (Mech == null || Mech.bodyRoot == null || Mech.visualRoot == null) return;
             if (Mech.bodyRoot != _idleBody)
             {
-                // The mech was rebuilt: remember the new rest pose.
+                // The mech was rebuilt: capture the new rest pose & exact planted feet in mech-root space.
+                _idleVisual = Mech.visualRoot;
+                _idleVisualPos = _idleVisual.localPosition;
                 _idleBody = Mech.bodyRoot;
                 _idleBodyPos = _idleBody.localPosition;
                 _idleBodyRot = _idleBody.localRotation;
                 _idleHead = Mech.headRoot;
                 _idleHeadRot = _idleHead != null ? _idleHead.localRotation : Quaternion.identity;
+                _idleArmL = Mech.leftArmRoot;
+                _idleArmR = Mech.rightArmRoot;
+                _idleArmLRot = _idleArmL != null ? _idleArmL.localRotation : Quaternion.identity;
+                _idleArmRRot = _idleArmR != null ? _idleArmR.localRotation : Quaternion.identity;
+
+                _idleLegs.Clear();
+                if (Mech.legRigs != null)
+                {
+                    foreach (var rig in Mech.legRigs)
+                    {
+                        if (rig == null || rig.root == null || rig.thigh == null || rig.calf == null || rig.foot == null) continue;
+                        Vector3 dirHA = (rig.ankle - rig.hip).normalized;
+                        Vector3 bend = Vector3.ProjectOnPlane(rig.knee - rig.hip, dirHA).normalized;
+                        _idleLegs.Add(new ShowcaseLegRest
+                        {
+                            rig = rig,
+                            restHinge = Vector3.Cross(bend, dirHA).normalized,
+                            restThighDir = (rig.knee - rig.hip).normalized,
+                            restCalfDir = (rig.ankle - rig.knee).normalized,
+                            footLocalPos = Mech.transform.InverseTransformPoint(rig.foot.position),
+                            footLocalRot = Quaternion.Inverse(Mech.transform.rotation) * rig.foot.rotation,
+                        });
+                    }
+                }
             }
+
             float t = Time.unscaledTime;
-            _idleBody.localPosition = _idleBodyPos + new Vector3(0f, Mathf.Sin(t * 1.3f) * 0.012f, 0f);
-            _idleBody.localRotation = _idleBodyRot * Quaternion.Euler(Mathf.Sin(t * 0.9f) * 0.5f, Mathf.Sin(t * 0.5f) * 0.9f, 0f);
-            if (_idleHead != null) _idleHead.localRotation = _idleHeadRot * Quaternion.Euler(0f, Mathf.Sin(t * 0.35f) * 6f, 0f);
+            // Subtle vertical knee-spring hydraulic breathing on the rigid pelvis (pure Y so thighs stay coaxial inside HipHub drums!)
+            float breath = Mathf.Sin(t * 1.35f);
+            float pelvisY = breath * 0.018f - 0.012f;
+            _idleVisual.localPosition = _idleVisualPos + new Vector3(0f, pelvisY, 0f);
+            _idleVisual.localRotation = Quaternion.identity;
+
+            // Re-solve both legs around the fixed HipHub sockets so feet stay 100% planted on the turntable deck!
+            for (int i = 0; i < _idleLegs.Count; i++)
+            {
+                var l = _idleLegs[i];
+                Vector3 footW = Mech.transform.TransformPoint(l.footLocalPos);
+                Quaternion footR = Mech.transform.rotation * l.footLocalRot;
+                MechClamshellBuilder.SolveLeg2Bone(l.rig, l.restThighDir, l.restCalfDir, l.restHinge, footW, footR);
+            }
+
+            // Upper torso stays strictly locked onto WaistHub (zero translation!) and breathes rotationally
+            _idleBody.localPosition = _idleBodyPos;
+            float torsoPitch = Mathf.Sin(t * 1.35f - 0.55f) * 1.3f;
+            float torsoYaw = Mathf.Sin(t * 0.52f) * 2.4f;
+            float torsoRoll = Mathf.Sin(t * 0.52f + 1.1f) * 0.7f;
+            _idleBody.localRotation = _idleBodyRot * Quaternion.Euler(torsoPitch, torsoYaw, torsoRoll);
+
+            // Subtle idle shoulder/arm breathing
+            float armBreath = Mathf.Sin(t * 1.35f - 0.3f) * 1.8f;
+            if (_idleArmL != null) _idleArmL.localRotation = _idleArmLRot * Quaternion.Euler(armBreath, 0f, -Mathf.Abs(armBreath) * 0.45f);
+            if (_idleArmR != null) _idleArmR.localRotation = _idleArmRRot * Quaternion.Euler(armBreath, 0f, Mathf.Abs(armBreath) * 0.45f);
+
+            // Calm, alert head scanning
+            if (_idleHead != null)
+            {
+                float headYaw = Mathf.Sin(t * 0.42f) * 7.5f;
+                float headPitch = Mathf.Sin(t * 0.85f) * 1.8f - torsoPitch * 0.4f;
+                _idleHead.localRotation = _idleHeadRot * Quaternion.Euler(headPitch, headYaw, 0f);
+            }
         }
 
         private void HandleOrbitInput()

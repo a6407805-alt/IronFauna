@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using IronFauna.Pilots;
 
 namespace IronFauna.Brawl
 {
@@ -66,19 +67,58 @@ namespace IronFauna.Brawl
             new TournamentMod { id = "berserk",   name = "BERSERKER NEURAL CHIP",  desc = "+40% DMG & HYPER-ARMOR  //  -28% POISE, NO GUARD/PARRY", cost = 1600, illegal = true, damageMult = 1.40f, hyperArmor = true, poiseMult = 0.72f, disableParry = true },
         };
 
-        public int credits;
+        private PilotProfile _pilot;
+        private int _localCredits;
         private readonly Dictionary<RigPart, float> _condition = new Dictionary<RigPart, float>();
         private readonly HashSet<RigPart> _missing = new HashSet<RigPart>();
         private readonly HashSet<string> _owned = new HashSet<string>();
 
-        public TournamentGarage() { Reset(); }
+        /// <summary>Unified permanent Scrap wallet: directly backed by the active PilotProfile so credits NEVER wipe between brackets!</summary>
+        public int credits
+        {
+            get => _pilot != null ? _pilot.scrap : _localCredits;
+            set
+            {
+                int clamped = Mathf.Max(0, value);
+                if (_pilot != null)
+                {
+                    _pilot.scrap = clamped;
+                    PilotStore.Save();
+                }
+                else
+                {
+                    _localCredits = clamped;
+                }
+            }
+        }
+
+        public TournamentGarage() { ResetConditionOnly(); }
+
+        /// <summary>Binds this Repair Bay directly to a permanent PilotProfile so credits and bought mods persist across every bracket!</summary>
+        public void BindPilot(PilotProfile pilot)
+        {
+            _pilot = pilot;
+            if (_pilot != null)
+            {
+                _pilot.EnsureSize();
+                foreach (var mid in _pilot.tournamentMods)
+                    if (!string.IsNullOrEmpty(mid)) _owned.Add(mid);
+                foreach (var cid in _pilot.chips)
+                    if (!string.IsNullOrEmpty(cid) && _pilot.IsChipActive(cid)) _owned.Add(cid);
+            }
+        }
+
+        /// <summary>Restores hull and limbs to 100% for a fresh bracket WITHOUT wiping your bot's credits or owned upgrades!</summary>
+        public void ResetConditionOnly()
+        {
+            _missing.Clear();
+            foreach (var p in Parts) _condition[p] = 1f;
+        }
 
         public void Reset()
         {
-            credits = 0;
-            _owned.Clear();
-            _missing.Clear();
-            foreach (var p in Parts) _condition[p] = 1f;
+            // Never wipe permanent pilot progress — only restore chassis condition for a new bracket!
+            ResetConditionOnly();
         }
 
         // ---------------------------------------------------------------- parts
@@ -154,19 +194,32 @@ namespace IronFauna.Brawl
         }
 
         // ---------------------------------------------------------------- mods
-        public bool Owns(TournamentMod m) => _owned.Contains(m.id);
+        public bool Owns(TournamentMod m)
+        {
+            if (m == null) return false;
+            if (_owned.Contains(m.id)) return true;
+            if (_pilot != null && _pilot.tournamentMods != null && _pilot.tournamentMods.Contains(m.id)) return true;
+            return _pilot != null && _pilot.IsChipActive(m.id);
+        }
 
         public bool Buy(TournamentMod m)
         {
             if (m == null || Owns(m) || credits < m.cost) return false;
             credits -= m.cost;
             _owned.Add(m.id);
+            if (_pilot != null)
+            {
+                _pilot.EnsureSize();
+                if (!_pilot.tournamentMods.Contains(m.id)) _pilot.tournamentMods.Add(m.id);
+                if (m.illegal && !_pilot.chips.Contains(m.id)) _pilot.chips.Add(m.id);
+                PilotStore.Save();
+            }
             return true;
         }
 
         public IEnumerable<TournamentMod> OwnedMods()
         {
-            foreach (var m in Catalog) if (_owned.Contains(m.id)) yield return m;
+            foreach (var m in Catalog) if (Owns(m)) yield return m;
         }
 
         public int IllegalCount()
@@ -195,6 +248,8 @@ namespace IronFauna.Brawl
             bool hyper = false, noParry = false, vamp = false;
             foreach (var m in OwnedMods())
             {
+                // Black-market chips already applied by PilotUpgrades.ApplyToFighter — don't double-apply!
+                if (_pilot != null && m.illegal && _pilot.IsChipActive(m.id)) continue;
                 hull *= m.hullMult; poise *= m.poiseMult; limb *= m.limbMult; dmg *= m.damageMult;
                 strike *= m.strikeSpeedMult; move *= m.moveSpeedMult; regen *= m.staminaRegenMult;
                 kb *= m.knockbackMult; tear *= m.limbTearMult;

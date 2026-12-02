@@ -91,18 +91,71 @@ namespace IronFauna.Menu
             }
         }
 
-        // tournament screen
-        private OptionGroup _tPlayers, _tOnline;
-        private GameObject _tIpRow;
-        private InputField _tIp;
+        // tournament screen (5-League progression selector!)
+        private Text _tSquadStatus;
         private Text _tStartBtnText;
+        private Text _tLeagueDetail;
+        private readonly List<Button> _tLeagueButtons = new List<Button>();
+        private readonly List<Image> _tLeagueEdges = new List<Image>();
+        private readonly List<Text> _tLeagueTitles = new List<Text>();
+        private readonly List<Text> _tLeagueSubs = new List<Text>();
         // brawl / campaign screen
-        private OptionGroup _bMode, _bMap, _bPlayers, _bOnline;
+        private OptionGroup _bMode, _bMap;
         private RawImage _bPreview;
-        private Text _bPreviewName, _bPreviewBlurb, _bSummary, _bStartBtnText;
-        private GameObject _bIpRow, _bActRow;
+        private Text _bPreviewName, _bPreviewBlurb, _bSummary, _bStartBtnText, _bSquadStatus;
+        private GameObject _bActRow;
         private MenuUI.Cycler _bActCycler;
-        private InputField _bIp;
+        private bool _setupPartyHooked;
+
+        private void EnsureSetupPartyHook()
+        {
+            if (_setupPartyHooked) return;
+            var party = IronFauna.Menu.Lobby.PartySession.Existing;
+            if (party == null) return;
+            _setupPartyHooked = true;
+            party.Changed += OnPartyChangedForSetup;
+        }
+
+        private void OnPartyChangedForSetup()
+        {
+            if (_tournamentSetupCanvas != null && _tournamentSetupCanvas.activeSelf) RefreshTournamentSetup();
+            if (_brawlSetupCanvas != null && _brawlSetupCanvas.activeSelf) RefreshBrawlSetup();
+        }
+
+        private void SyncConfigFromParty()
+        {
+            _matchConfig.localPlayers = 1;
+            var party = IronFauna.Menu.Lobby.PartySession.Existing;
+            if (party != null && party.Online)
+            {
+                _matchConfig.netRole = party.IsHost ? BrawlNetRole.Host : BrawlNetRole.Client;
+                _matchConfig.joinCode = party.JoinCode ?? "";
+            }
+            else
+            {
+                _matchConfig.netRole = BrawlNetRole.Offline;
+            }
+        }
+
+        private static string FormatSquadStatusBanner(out Color col)
+        {
+            var party = IronFauna.Menu.Lobby.PartySession.Existing;
+            if (party != null && party.Online)
+            {
+                int n = party.Members.Count;
+                if (party.IsHost)
+                {
+                    col = IronFaunaPalette.UiStatusGood;
+                    return n > 1
+                        ? $"ONLINE SQUAD HOST ({n}/{IronFauna.Menu.Lobby.PartySession.MaxMembers})  ·  CODE {party.JoinCode}  —  FRIENDS AUTO-JOIN"
+                        : $"SQUAD ROOM OPEN (CODE {party.JoinCode})  —  INVITE FRIENDS IN TOP-RIGHT SQUAD BAR";
+                }
+                col = IronFaunaPalette.HazardYellow;
+                return $"IN ONLINE SQUAD ({n}/{IronFauna.Menu.Lobby.PartySession.MaxMembers})  —  THE SQUAD HOST LAUNCHES THE MATCH";
+            }
+            col = IronFaunaPalette.CyanEnergy;
+            return "SOLO / OFFLINE  —  USE THE SQUAD BAR (TOP-RIGHT) TO HOST OR JOIN FRIENDS ONLINE";
+        }
 
         // ================================================================ screen switching
         private void HideSetupScreens()
@@ -122,10 +175,8 @@ namespace IronFauna.Menu
             _titleCanvas.SetActive(false);
             _garageCanvas.SetActive(false);
             HideSetupScreens();
+            EnsureSetupPartyHook();
             _tournamentSetupCanvas.SetActive(true);
-            _tPlayers.selected = Mathf.Clamp(_matchConfig.localPlayers - 1, 0, 3);
-            if (_tOnline != null) _tOnline.selected = (int)_matchConfig.netRole;
-            if (_tIp != null) _tIp.text = _matchConfig.joinCode;
             RefreshTournamentSetup();
         }
 
@@ -144,14 +195,12 @@ namespace IronFauna.Menu
             _titleCanvas.SetActive(false);
             _garageCanvas.SetActive(false);
             HideSetupScreens();
+            EnsureSetupPartyHook();
             _brawlSetupCanvas.SetActive(true);
             if (_matchConfig.mode == BrawlGameMode.TournamentCampaign) _matchConfig.mode = BrawlGameMode.FreeForAll;
             _bMode.selected = _matchConfig.mode == BrawlGameMode.TeamBrawl ? 1
                 : _matchConfig.mode == BrawlGameMode.CoopCampaign ? 2 : 0;
             _bMap.selected = Mathf.Max(0, Array.IndexOf(MapOrder, _matchConfig.stage));
-            _bPlayers.selected = Mathf.Clamp(_matchConfig.localPlayers - 1, 0, 3);
-            _bOnline.selected = (int)_matchConfig.netRole;
-            if (_bIp != null) _bIp.text = _matchConfig.joinCode;
             RefreshBrawlSetup();
         }
 
@@ -250,64 +299,74 @@ namespace IronFauna.Menu
         // ================================================================ TOURNAMENT setup
         private void BuildTournamentSetup()
         {
-            var content = BuildSetupShell("TournamentSetupCanvas", "TOURNAMENT CAMPAIGN",
-                "10 ROUNDS  //  MINI-BOSS AT ROUND 5  //  THE GRAND MASTER AT ROUND 10",
-                IronFaunaPalette.CrimsonFront, out _tournamentSetupCanvas, 0.48f);
+            var content = BuildSetupShell("TournamentSetupCanvas", "FIGHTING LEAGUES",
+                "START BARE-FRAMED IN LEAGUE 1  //  CLEAR EACH LEAGUE TO UNLOCK NEW ARMOR TIERS & CRATES",
+                IronFaunaPalette.CrimsonFront, out _tournamentSetupCanvas, 0.54f);
 
-            SectionLabel(content, "WHO'S FIGHTING?");
-            _tPlayers = OptionRow(content,
-                new[] { "SOLO", "2P CO-OP", "3P CO-OP", "4P CO-OP" },
-                new[] { "1 V 1 EVERY ROUND", "SPLIT SCREEN TAG TEAM", "SPLIT SCREEN TAG TEAM", "SPLIT SCREEN TAG TEAM" },
-                84f, i => { _matchConfig.localPlayers = i + 1; RefreshTournamentSetup(); });
+            SectionLabel(content, "SQUAD & PILOT  (MANAGE ONLINE FRIENDS IN TOP-RIGHT SQUAD BAR)");
+            var tSqBox = MenuUI.Panel(content, "TourneySquadStatusBox", IronFaunaPalette.WithAlpha(IronFaunaPalette.DarkIron, 0.92f));
+            MenuUI.Size(tSqBox, 50f);
+            var tSqAccent = MenuUI.Panel(tSqBox.transform, "Accent", IronFaunaPalette.CyanEnergy);
+            MenuUI.Place(tSqAccent.rectTransform, Vector2.zero, new Vector2(0f, 1f), Vector2.zero, new Vector2(5f, 0f));
+            _tSquadStatus = MenuUI.Label(tSqBox.transform, "", 18, IronFaunaPalette.CyanEnergy, TextAnchor.MiddleLeft, FontStyle.Bold);
+            MenuUI.Place(_tSquadStatus.rectTransform, Vector2.zero, Vector2.one, new Vector2(18f, 0f), new Vector2(-14f, 0f));
+            MenuUI.Fit(_tSquadStatus, 11);
 
-            SectionLabel(content, "PILOTS  (EACH PLAYER FIGHTS AS THEIR OWN SAVED ROBOT)");
             _tPilotPickers = BuildPilotPickers(content);
 
-            SectionLabel(content, "ONLINE CO-OP");
-            _tOnline = OptionRow(content,
-                new[] { "OFFLINE", "HOST GAME", "JOIN GAME" },
-                new[] { "LOCAL ONLY", "OPEN LOBBY FOR FRIENDS", "ENTER CODE OR IP" },
-                74f, i => { _matchConfig.netRole = (BrawlNetRole)i; RefreshTournamentSetup(); });
-
-            var tIpRow = MenuUI.NewRect(content, "TourneyJoinRow");
-            MenuUI.Size(tIpRow, 50f);
-            _tIpRow = tIpRow.gameObject;
-            var tIpLbl = MenuUI.Label(tIpRow, "CODE / IP", 19, IronFaunaPalette.UiTextDim, TextAnchor.MiddleLeft, FontStyle.Bold);
-            MenuUI.Place(tIpLbl.rectTransform, Vector2.zero, new Vector2(0.22f, 1f), Vector2.zero, Vector2.zero);
-            _tIp = BuildInputField(tIpRow, _matchConfig.joinCode);
-            MenuUI.Place((RectTransform)_tIp.transform, new Vector2(0.22f, 0f), new Vector2(0.75f, 1f), Vector2.zero, Vector2.zero);
-            _tIp.onValueChanged.AddListener(v =>
-            {
-                _matchConfig.joinCode = (v ?? "").Trim();
-            });
-
-            SectionLabel(content, "THE GAUNTLET");
-            var gauntlet = MenuUI.Panel(content, "Gauntlet", IronFaunaPalette.WithAlpha(IronFaunaPalette.DarkIron, 0.9f));
-            MenuUI.Size(gauntlet, 190f);
-            var gl = MenuUI.HStack(gauntlet.gameObject, 6f, 10);
+            SectionLabel(content, "SELECT FIGHTING LEAGUE  (5 ROUNDS + BOSS PER LEAGUE)");
+            var leagueRow = MenuUI.NewRect(content, "LeagueRow");
+            MenuUI.Size(leagueRow, 175f);
+            var gl = MenuUI.HStack(leagueRow.gameObject, 8f, 0);
             gl.childForceExpandWidth = true;
-            for (int r = 0; r < TournamentState.TotalRounds; r++)
+            _tLeagueButtons.Clear();
+            _tLeagueEdges.Clear();
+            _tLeagueTitles.Clear();
+            _tLeagueSubs.Clear();
+            for (int l = 0; l < IronFauna.Clamshell.LeagueProgression.LeagueCount; l++)
             {
-                bool mini = r == TournamentState.MiniBossRound, gm = r == TournamentState.GrandMasterRound;
-                Color c = gm ? IronFaunaPalette.HazardYellow : mini ? IronFaunaPalette.OrangeJointCore : IronFaunaPalette.UiButton;
-                var cell = MenuUI.Panel(gauntlet.transform, "R" + (r + 1), IronFaunaPalette.Lerp(IronFaunaPalette.DarkIron, c, gm || mini ? 0.45f : 0.6f));
-                MenuUI.Size(cell, 170f, 0f, gm ? 1.6f : mini ? 1.3f : 1f);
-                var n = MenuUI.Label(cell.transform, (r + 1).ToString(), 40, gm || mini ? c : IronFaunaPalette.UiText, TextAnchor.MiddleCenter, FontStyle.Bold);
-                MenuUI.Place(n.rectTransform, new Vector2(0f, 0.45f), Vector2.one, Vector2.zero, Vector2.zero);
-                MenuUI.Fit(n, 14);
-                string tag = gm ? "GRAND\nMASTER" : mini ? "MINI\nBOSS" : BrawlTerrain.StageName(TournamentState.RoundStages[r]).Split(' ')[0];
-                var tl = MenuUI.Label(cell.transform, tag, 14, gm || mini ? c : IronFaunaPalette.UiTextDim, TextAnchor.UpperCenter, FontStyle.Bold);
-                MenuUI.Place(tl.rectTransform, Vector2.zero, new Vector2(1f, 0.45f), new Vector2(3f, 6f), new Vector2(-3f, 0f));
+                int capL = l;
+                var def = IronFauna.Clamshell.LeagueProgression.Get(l);
+                var btn = MenuUI.CreateButton(leagueRow, "", 18, IronFaunaPalette.UiButton, IronFaunaPalette.UiSelect, IronFaunaPalette.UiText, () =>
+                {
+                    var pilot = IronFauna.Pilots.PilotStore.ForSlot(0);
+                    if (!IronFauna.Clamshell.LeagueProgression.IsLeagueUnlocked(pilot, capL))
+                    {
+                        UiSfx.Back();
+                        return;
+                    }
+                    _matchConfig.tournamentLeague = capL;
+                    RefreshTournamentSetup();
+                });
+                MenuUI.Size(btn, 175f, 0f, 1f);
+                var edge = MenuUI.Panel(btn.transform, "LeagueEdge", IronFauna.Clamshell.LeagueProgression.LeagueColor(capL));
+                MenuUI.Place(edge.rectTransform, Vector2.zero, new Vector2(1f, 0f), Vector2.zero, new Vector2(0f, 6f));
+                edge.raycastTarget = false;
+
+                var tLbl = MenuUI.Label(btn.transform, $"{def.shortCode}\n{def.name.Split(' ')[0]}", 22, IronFaunaPalette.UiText, TextAnchor.MiddleCenter, FontStyle.Bold);
+                MenuUI.Place(tLbl.rectTransform, new Vector2(0f, 0.44f), Vector2.one, new Vector2(6f, 0f), new Vector2(-6f, -6f));
+                MenuUI.Fit(tLbl, 12);
+
+                var sLbl = MenuUI.Label(btn.transform, def.divisionTag, 13, IronFaunaPalette.UiTextDim, TextAnchor.UpperCenter, FontStyle.Bold);
+                MenuUI.Place(sLbl.rectTransform, Vector2.zero, new Vector2(1f, 0.44f), new Vector2(6f, 10f), new Vector2(-6f, 0f));
+                MenuUI.Fit(sLbl, 9);
+
+                _tLeagueButtons.Add(btn);
+                _tLeagueEdges.Add(edge);
+                _tLeagueTitles.Add(tLbl);
+                _tLeagueSubs.Add(sLbl);
             }
 
-            var info = MenuUI.Label(content,
-                "• DAMAGE CARRIES OVER FROM ROUND TO ROUND - A TORN-OFF ARM STAYS GONE UNTIL YOU PAY TO REPLACE IT.\n" +
-                "• EVERY HIT LANDED EARNS CREDITS FOR THE REPAIR BAY. ONLINE FRIENDS APPEAR IN THE WAITING LOBBY.",
-                18, IronFaunaPalette.UiText, TextAnchor.UpperLeft, FontStyle.Bold);
-            MenuUI.Size(info, 76f);
+            var detailBox = MenuUI.Panel(content, "LeagueDetailBox", IronFaunaPalette.WithAlpha(IronFaunaPalette.DarkIron, 0.92f));
+            MenuUI.Size(detailBox, 118f);
+            var dAccent = MenuUI.Panel(detailBox.transform, "DetailAccent", IronFaunaPalette.HazardYellow);
+            MenuUI.Place(dAccent.rectTransform, Vector2.zero, new Vector2(0f, 1f), Vector2.zero, new Vector2(6f, 0f));
+            _tLeagueDetail = MenuUI.Label(detailBox.transform, "", 18, IronFaunaPalette.UiText, TextAnchor.MiddleLeft, FontStyle.Bold);
+            MenuUI.Place(_tLeagueDetail.rectTransform, Vector2.zero, Vector2.one, new Vector2(18f, 8f), new Vector2(-14f, -8f));
+            MenuUI.Fit(_tLeagueDetail, 12);
 
             MenuUI.Spacer(content, 0f, flexible: true).GetComponent<LayoutElement>().minHeight = 10f;
-            var startBtn = ActionButton(content, "START TOURNAMENT", IronFaunaPalette.CrimsonFront, StartTournamentCampaign);
+            var startBtn = ActionButton(content, "ENTER LEAGUE", IronFaunaPalette.CrimsonFront, StartTournamentCampaign);
             _tStartBtnText = startBtn.GetComponentInChildren<Text>();
             ActionButton(content, "BACK", IronFaunaPalette.UiButton, ShowTitle, 56f);
             _tournamentSetupCanvas.SetActive(false);
@@ -315,16 +374,69 @@ namespace IronFauna.Menu
 
         private void RefreshTournamentSetup()
         {
-            if (_tPlayers == null) return;
-            _tPlayers.Refresh();
-            _tOnline?.Refresh();
-            if (_tIpRow != null) _tIpRow.SetActive(_matchConfig.netRole == BrawlNetRole.Client);
+            SyncConfigFromParty();
+            var pilot = IronFauna.Pilots.PilotStore.ForSlot(0);
+            int maxUnlocked = IronFauna.Clamshell.LeagueProgression.ActiveLeagueIndex(pilot);
+            if (!IronFauna.Clamshell.LeagueProgression.IsLeagueUnlocked(pilot, _matchConfig.tournamentLeague))
+                _matchConfig.tournamentLeague = maxUnlocked;
+
+            if (_tSquadStatus != null)
+            {
+                _tSquadStatus.text = FormatSquadStatusBanner(out Color col);
+                _tSquadStatus.color = col;
+            }
             RefreshPilotPickers(_tPilotPickers);
+
+            for (int l = 0; l < _tLeagueButtons.Count; l++)
+            {
+                var def = IronFauna.Clamshell.LeagueProgression.Get(l);
+                bool unlocked = IronFauna.Clamshell.LeagueProgression.IsLeagueUnlocked(pilot, l);
+                bool cleared = IronFauna.Clamshell.LeagueProgression.IsLeagueCleared(pilot, l);
+                bool sel = l == _matchConfig.tournamentLeague;
+                Color lc = IronFauna.Clamshell.LeagueProgression.LeagueColor(l);
+
+                var btn = _tLeagueButtons[l];
+                btn.interactable = unlocked;
+                var cols = btn.colors;
+                cols.normalColor = sel ? IronFaunaPalette.UiSelect : unlocked ? IronFaunaPalette.UiButton : IronFaunaPalette.WithAlpha(IronFaunaPalette.DarkIron, 0.7f);
+                cols.selectedColor = cols.normalColor;
+                btn.colors = cols;
+                _tLeagueEdges[l].color = sel ? IronFaunaPalette.HazardYellow : cleared ? IronFaunaPalette.UiStatusGood : unlocked ? lc : IronFaunaPalette.WithAlpha(IronFaunaPalette.UiTextDim, 0.2f);
+                _tLeagueTitles[l].color = unlocked ? (sel ? IronFaunaPalette.HazardYellow : IronFaunaPalette.UiText) : IronFaunaPalette.UiTextDim;
+                _tLeagueSubs[l].text = cleared ? $"{def.divisionTag}\n[CLEARED ✓]"
+                    : unlocked ? $"{def.divisionTag}\n[OPEN]"
+                    : $"LOCKED\nCLEAR L{l}";
+                _tLeagueSubs[l].color = cleared ? IronFaunaPalette.UiStatusGood : unlocked ? IronFaunaPalette.CyanEnergy : IronFaunaPalette.UiStatusBad;
+            }
+
+            var activeDef = IronFauna.Clamshell.LeagueProgression.Get(_matchConfig.tournamentLeague);
+            var myRank = IronFauna.Clamshell.MechRankSystem.EvaluatePilot(pilot);
+            int curDiv = IronFauna.Clamshell.LeagueProgression.CurrentWeightDivision(pilot);
+            string divLabel = IronFauna.Clamshell.LeagueProgression.WeightDivisionName(curDiv);
+            if (_tLeagueDetail != null)
+            {
+                string nextRankHint = myRank.nextTierPower > 0
+                    ? $"  (+{Mathf.Max(0, myRank.nextTierPower - myRank.powerRating)} PWR TO [{IronFauna.Clamshell.MechRankSystem.LetterFor(myRank.tier + 1)}])"
+                    : "  (MAX RANK!)";
+                string divUnlockNote = curDiv == 0
+                    ? "WIN L5 APEX TO UNLOCK MIDDLEWEIGHT DIVISION & RESTART L1-L5 (BUY CHASSIS IN LOCKER -> FRAME)"
+                    : curDiv == 1
+                    ? "WIN L5 APEX TO UNLOCK HEAVYWEIGHT DIVISION & RESTART L1-L5 (BUY CHASSIS IN LOCKER -> FRAME)"
+                    : "FINAL WEIGHT CLASS: WIN L5 APEX TO BECOME HEAVYWEIGHT GRAND CHAMPION!";
+                _tLeagueDetail.text =
+                    $"DIVISION: {divLabel}  //  BOT RANK: {myRank.Badge} · {myRank.powerRating} PWR{nextRankHint}  ({myRank.armorSlots}/18 PLATES)\n" +
+                    $"• {divLabel} {activeDef.shortCode}: {activeDef.name} — {activeDef.unlockRewardSummary}\n" +
+                    $"• CAREER PATH: {divUnlockNote}";
+            }
+
             if (_tStartBtnText != null)
             {
-                _tStartBtnText.text = _matchConfig.netRole == BrawlNetRole.Host ? "OPEN TOURNAMENT LOBBY"
-                    : _matchConfig.netRole == BrawlNetRole.Client ? "JOIN TOURNAMENT LOBBY"
-                    : "START TOURNAMENT";
+                var party = IronFauna.Menu.Lobby.PartySession.Existing;
+                int n = party != null && party.Online ? party.Members.Count : 1;
+                string divShort = IronFauna.Clamshell.LeagueProgression.WeightDivisionShort(curDiv);
+                _tStartBtnText.text = _matchConfig.netRole == BrawlNetRole.Host ? $"START [{divShort}] {activeDef.shortCode}: {activeDef.name} ({n}P)"
+                    : _matchConfig.netRole == BrawlNetRole.Client ? "WAITING FOR SQUAD HOST..."
+                    : $"ENTER [{divShort}] {activeDef.shortCode}: {activeDef.name}";
             }
         }
 
@@ -417,31 +529,16 @@ namespace IronFauna.Menu
             _bPreviewBlurb = MenuUI.Label(previewPanel.transform, "", 14, IronFaunaPalette.UiTextDim, TextAnchor.UpperLeft, FontStyle.Bold);
             MenuUI.Place(_bPreviewBlurb.rectTransform, Vector2.zero, new Vector2(1f, 0.20f), new Vector2(12f, 6f), new Vector2(-8f, 0f));
 
-            SectionLabel(content, "PLAYERS ON THIS PC");
-            _bPlayers = OptionRow(content,
-                new[] { "SOLO", "2P SPLIT", "3P SPLIT", "4P SPLIT" },
-                new[] { "YOU + AI / ONLINE", "SPLIT SCREEN", "SPLIT SCREEN", "SPLIT SCREEN" },
-                72f, i => { _matchConfig.localPlayers = i + 1; RefreshBrawlSetup(); });
+            SectionLabel(content, "SQUAD & PILOT  (MANAGE ONLINE FRIENDS IN TOP-RIGHT SQUAD BAR)");
+            var bSqBox = MenuUI.Panel(content, "BrawlSquadStatusBox", IronFaunaPalette.WithAlpha(IronFaunaPalette.DarkIron, 0.92f));
+            MenuUI.Size(bSqBox, 48f);
+            var bSqAccent = MenuUI.Panel(bSqBox.transform, "Accent", IronFaunaPalette.CyanEnergy);
+            MenuUI.Place(bSqAccent.rectTransform, Vector2.zero, new Vector2(0f, 1f), Vector2.zero, new Vector2(5f, 0f));
+            _bSquadStatus = MenuUI.Label(bSqBox.transform, "", 18, IronFaunaPalette.CyanEnergy, TextAnchor.MiddleLeft, FontStyle.Bold);
+            MenuUI.Place(_bSquadStatus.rectTransform, Vector2.zero, Vector2.one, new Vector2(18f, 0f), new Vector2(-14f, 0f));
+            MenuUI.Fit(_bSquadStatus, 11);
+
             _bPilotPickers = BuildPilotPickers(content);
-
-            SectionLabel(content, "ONLINE");
-            _bOnline = OptionRow(content,
-                new[] { "OFFLINE", "HOST GAME", "JOIN GAME" },
-                new[] { "BOTS FILL THE ARENA", "OPEN LOBBY FOR FRIENDS", "JOIN WITH CODE OR IP" },
-                72f, i => { _matchConfig.netRole = (BrawlNetRole)i; RefreshBrawlSetup(); });
-
-            var ipRow = MenuUI.NewRect(content, "JoinCodeRow");
-            MenuUI.Size(ipRow, 50f);
-            _bIpRow = ipRow.gameObject;
-            var ipLbl = MenuUI.Label(ipRow, "CODE / IP", 19, IronFaunaPalette.UiTextDim, TextAnchor.MiddleLeft, FontStyle.Bold);
-            MenuUI.Place(ipLbl.rectTransform, Vector2.zero, new Vector2(0.20f, 1f), Vector2.zero, Vector2.zero);
-            _bIp = BuildInputField(ipRow, _matchConfig.joinCode);
-            MenuUI.Place((RectTransform)_bIp.transform, new Vector2(0.20f, 0f), new Vector2(0.75f, 1f), Vector2.zero, Vector2.zero);
-            _bIp.onValueChanged.AddListener(v =>
-            {
-                _matchConfig.joinCode = (v ?? "").Trim();
-                RefreshBrawlSetup();
-            });
 
             _bSummary = MenuUI.Label(content, "", 18, IronFaunaPalette.UiAccent, TextAnchor.MiddleLeft, FontStyle.Bold);
             MenuUI.Size(_bSummary, 30f);
@@ -538,10 +635,15 @@ namespace IronFauna.Menu
         private void RefreshBrawlSetup()
         {
             if (_bMode == null) return;
+            SyncConfigFromParty();
             _bMode.Refresh();
             _bMap.Refresh();
-            _bPlayers.Refresh();
-            _bOnline.Refresh();
+
+            if (_bSquadStatus != null)
+            {
+                _bSquadStatus.text = FormatSquadStatusBanner(out Color col);
+                _bSquadStatus.color = col;
+            }
 
             bool isCoop = _matchConfig.mode == BrawlGameMode.CoopCampaign;
             if (_bActRow != null) _bActRow.SetActive(isCoop);
@@ -561,13 +663,14 @@ namespace IronFauna.Menu
             if (_bPreview != null) _bPreview.texture = BrawlStageLook.PreviewTexture(stage);
             if (_bPreviewName != null) _bPreviewName.text = isCoop ? CoopActLabels[Mathf.Clamp(_matchConfig.campaignAct, 0, CoopActLabels.Length - 1)] : BrawlTerrain.StageName(stage);
             if (_bPreviewBlurb != null) _bPreviewBlurb.text = MapBlurb(stage);
-            if (_bIpRow != null) _bIpRow.SetActive(_matchConfig.netRole == BrawlNetRole.Client);
             RefreshPilotPickers(_bPilotPickers);
 
+            var party = IronFauna.Menu.Lobby.PartySession.Existing;
+            int squadCount = party != null && party.Online ? party.Members.Count : 1;
             if (_bStartBtnText != null)
             {
-                _bStartBtnText.text = _matchConfig.netRole == BrawlNetRole.Host ? "OPEN ONLINE LOBBY"
-                    : _matchConfig.netRole == BrawlNetRole.Client ? "JOIN ONLINE LOBBY"
+                _bStartBtnText.text = _matchConfig.netRole == BrawlNetRole.Host ? $"START ONLINE MATCH ({squadCount}P)"
+                    : _matchConfig.netRole == BrawlNetRole.Client ? "WAITING FOR SQUAD HOST..."
                     : isCoop ? "START CO-OP CAMPAIGN"
                     : "START FIGHT";
             }
@@ -575,12 +678,10 @@ namespace IronFauna.Menu
             string mode = isCoop ? $"7-ACT CO-OP CAMPAIGN (ACT {_matchConfig.campaignAct + 1}/7)"
                 : _matchConfig.mode == BrawlGameMode.TeamBrawl ? "4v4 SQUAD BRAWL"
                 : "8P FREE-FOR-ALL";
-            string who = _matchConfig.localPlayers == 1 ? "SOLO" : $"{_matchConfig.localPlayers} PLAYERS SPLIT SCREEN";
-            string net = _matchConfig.netRole == BrawlNetRole.Host ? "HOSTING (OPENS WAITING LOBBY WITH JOIN CODE)"
-                : _matchConfig.netRole == BrawlNetRole.Client
-                    ? (string.IsNullOrEmpty(_matchConfig.joinCode) ? "TYPE THE HOST'S JOIN CODE OR IP" : $"JOINING {_matchConfig.joinCode} (HOST CONTROLS LOBBY)")
-                    : "OFFLINE";
-            if (_bSummary != null) _bSummary.text = $"{mode}  //  {BrawlTerrain.StageName(stage)}  //  {who}  //  {net}";
+            string net = _matchConfig.netRole == BrawlNetRole.Host ? $"ONLINE SQUAD ({squadCount}P)"
+                : _matchConfig.netRole == BrawlNetRole.Client ? "IN SQUAD (HOST STARTS)"
+                : "OFFLINE / SOLO";
+            if (_bSummary != null) _bSummary.text = $"{mode}  //  {BrawlTerrain.StageName(stage)}  //  {net}";
         }
     }
 }

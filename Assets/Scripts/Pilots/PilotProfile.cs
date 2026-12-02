@@ -18,24 +18,29 @@ namespace IronFauna.Pilots
     public class PilotProfile
     {
         public string name = "PILOT";
-        public MechLoadout loadout = MechLoadout.Default();
+        public MechLoadout loadout = MechLoadout.CreateWireframeStarter();
         public int scrap;
         public int xp;
         public int matches, wins, knockouts;
         public int[] upgrades = new int[PilotUpgrades.TrackCount];   // level 0..5 per track
         public List<string> chips = new List<string>();                // owned black-market chips (ids)
         public List<string> disabledChips = new List<string>();        // owned chips currently toggled off
+        public List<string> tournamentMods = new List<string>();       // permanent workshop & repair-bay mods (NEVER wiped between brackets!)
         public List<string> unlockedComponents = new List<string>();   // "s:<set>" for full set, or "<slot>:<set>" for single part
-        public const int CurrentProgressionEpoch = 3;                     // bump resets all pilots to Lv 0, 0 SCRAP, bare endoskeleton
+        public const int CurrentProgressionEpoch = 5;                     // Bare-frame League 1 + rookie starter moves reset!
         public int progressionEpoch;
+        public int highestClearedLeague;                                  // 0 = League 1 (Scrap Pit), 1..5 = Leagues cleared in current Weight Division
+        public int weightDivision;                                        // 0 = LIGHTWEIGHT, 1 = MIDDLEWEIGHT, 2 = HEAVYWEIGHT
+        public int unlockedWeightTier;                                    // 0 = LIGHT, 1 = MEDIUM (win Light Apex), 2 = HEAVY (win Mid Apex)
+        public int ownedWeightTier;                                       // 0 = LIGHT (free), 1 = MEDIUM (bought), 2 = HEAVY (bought)
+        public bool heavyweightApexCleared;                               // true after winning Heavyweight Apex Championship (L5)
         public float[] slotDurability = new float[MechLoadout.SlotCount]; // 0..100% condition per slot (repairs cost SCRAP)
         public bool durabilityInitialized;                                // distinguishes old JSON saves (0-filled) from real wear
         public List<PartInstance> partInventory = new List<PartInstance>(); // procedurally rolled Common-Legendary parts
         public string[] equippedPartIds = new string[MechLoadout.SlotCount]; // optional PartInstance UID per slot
-        // Dojo Moves, 4-Slot Special Menu & Custom Created Specials
+        // Dojo Special Moves & player-ordered Scroll Wheel list
         public List<string> unlockedMoves = new List<string>();
-        public string[] equippedSpecials = new string[4];
-        public List<CustomSpecialMove> customSpecials = new List<CustomSpecialMove>();
+        public List<string> specialMoveOrder = new List<string>();
         // Ringside coach (the pilot standing at the corner in the title-screen pit) and their crew tag
         public string clan = "";        // team / clan tag shown as <TAG> on the party card and coach nameplate (max 6)
         public int coachSuit;           // IronFaunaPalette.CoachSuits index
@@ -89,12 +94,53 @@ namespace IronFauna.Pilots
             }
         }
 
+        /// <summary>
+        /// Explicitly triggered by the player via the 2-step "DELETE ROBOT (RESET PROGRESS)" confirmation
+        /// in the Garage/Locker. Wipes all earned scrap, XP, leagues, armor parts, upgrades, workshop mods,
+        /// chips, and learned moves back to a fresh bare-endoskeleton [F] rookie while preserving the pilot slot.
+        /// </summary>
+        public void ResetProgressToFreshRookie()
+        {
+            progressionEpoch = CurrentProgressionEpoch;
+            highestClearedLeague = 0;
+            weightDivision = 0;
+            unlockedWeightTier = 0;
+            ownedWeightTier = 0;
+            heavyweightApexCleared = false;
+            xp = 0;
+            scrap = 0;
+            matches = 0;
+            wins = 0;
+            knockouts = 0;
+            betsWon = 0;
+            betsLost = 0;
+            upgrades = new int[PilotUpgrades.TrackCount];
+            chips = new List<string>();
+            disabledChips = new List<string>();
+            tournamentMods = new List<string>();
+            unlockedComponents = new List<string>();
+            unlockedMoves = new List<string>();
+            specialMoveOrder = new List<string>();
+            partInventory = new List<PartInstance>();
+            equippedPartIds = new string[MechLoadout.SlotCount];
+            loadout = MechLoadout.CreateWireframeStarter();
+            slotDurability = new float[MechLoadout.SlotCount];
+            for (int i = 0; i < slotDurability.Length; i++) slotDurability[i] = 100f;
+            durabilityInitialized = true;
+            EnsureSize();
+        }
+
         public void EnsureSize()
         {
-            // One-time progression reset: everyone starts at Level 0, 0 SCRAP, bare Endoskeleton!
+            // One-time progression reset: everyone starts at League 1 (Scrap Pit), Level 0, 0 SCRAP, bare Endoskeleton!
             if (progressionEpoch < CurrentProgressionEpoch)
             {
                 progressionEpoch = CurrentProgressionEpoch;
+                highestClearedLeague = 0;
+                weightDivision = 0;
+                unlockedWeightTier = 0;
+                ownedWeightTier = 0;
+                heavyweightApexCleared = false;
                 xp = 0;
                 matches = 0;
                 wins = 0;
@@ -103,7 +149,10 @@ namespace IronFauna.Pilots
                 upgrades = new int[PilotUpgrades.TrackCount];
                 chips = new List<string>();
                 disabledChips = new List<string>();
+                tournamentMods = new List<string>();
                 unlockedComponents = new List<string>();
+                unlockedMoves = new List<string>();
+                specialMoveOrder = new List<string>();
                 partInventory = new List<PartInstance>();
                 equippedPartIds = new string[MechLoadout.SlotCount];
                 loadout = MechLoadout.CreateWireframeStarter();
@@ -139,24 +188,32 @@ namespace IronFauna.Pilots
             {
                 if (!unlockedMoves.Contains(sm)) unlockedMoves.Add(sm);
             }
-            if (equippedSpecials == null || equippedSpecials.Length != 4)
+            if (specialMoveOrder == null) specialMoveOrder = new List<string>();
+            var cleanedOrder = new List<string>();
+            foreach (var id in specialMoveOrder)
             {
-                equippedSpecials = new string[] { "suplex", "dempsey_roll", "flying_knee", "pin_cover" };
+                if (!string.IsNullOrEmpty(id) && CombatMoveCatalog.Find(id) != null && unlockedMoves.Contains(id) && !cleanedOrder.Contains(id))
+                    cleanedOrder.Add(id);
             }
-            else
+            foreach (var id in unlockedMoves)
             {
-                for (int i = 0; i < 4; i++)
-                {
-                    if (string.IsNullOrEmpty(equippedSpecials[i]))
-                        equippedSpecials[i] = CombatMoveCatalog.StarterMoveIds[i % CombatMoveCatalog.StarterMoveIds.Length];
-                }
+                if (!string.IsNullOrEmpty(id) && CombatMoveCatalog.Find(id) != null && !cleanedOrder.Contains(id))
+                    cleanedOrder.Add(id);
             }
-            if (customSpecials == null) customSpecials = new List<CustomSpecialMove>();
+            specialMoveOrder = cleanedOrder;
             if (chips == null) chips = new List<string>();
             if (disabledChips == null) disabledChips = new List<string>();
+            if (tournamentMods == null) tournamentMods = new List<string>();
             if (unlockedComponents == null) unlockedComponents = new List<string>();
             if (loadout == null) loadout = MechLoadout.CreateWireframeStarter();
             loadout.legPose = LegPosePreset.Pose1_HumanLeg;
+
+            // Clamp Weight-Class Division career progression & enforce owned chassis weight tiers
+            weightDivision = Mathf.Clamp(weightDivision, 0, 2);
+            unlockedWeightTier = Mathf.Clamp(Mathf.Max(unlockedWeightTier, weightDivision), 0, 2);
+            ownedWeightTier = Mathf.Clamp(ownedWeightTier, 0, unlockedWeightTier);
+            if ((int)loadout.torsoWeight > ownedWeightTier) loadout.torsoWeight = (MechWeightClass)ownedWeightTier;
+            if ((int)loadout.legWeight > ownedWeightTier) loadout.legWeight = (MechWeightClass)ownedWeightTier;
 
             // Keep any currently worn non-empty armor pieces unlocked (wireframe empty slots stay empty until bought!)
             for (int slot = 0; slot < MechLoadout.SlotCount; slot++)
@@ -374,21 +431,23 @@ namespace IronFauna.Pilots
 
         public static int ComponentRequiredLevel(ClamshellSlot slot, ClamshellSetArchetype set)
         {
-            return ClamshellCatalog.RequiredLevel(slot, set);
+            return LeagueProgression.RequiredClearedLeague(slot, set);
         }
 
         public static bool MeetsLevelForComponent(PilotProfile p, ClamshellSlot slot, ClamshellSetArchetype set)
         {
-            int lv = p != null ? p.Level : 0;
-            return lv >= ComponentRequiredLevel(slot, set);
+            return LeagueProgression.MeetsLeagueForPart(p, slot, set);
         }
 
         public static bool CanBuyComponent(PilotProfile p, ClamshellSlot slot, ClamshellSetArchetype set, out string reason)
         {
             if (p == null) { reason = "NO PILOT"; return false; }
             if (IsComponentUnlocked(p, slot, set)) { reason = "OWNED"; return true; }
-            int reqLv = ComponentRequiredLevel(slot, set);
-            if (p.Level < reqLv) { reason = $"LOCKED LV {reqLv}"; return false; }
+            if (!LeagueProgression.MeetsLeagueForPart(p, slot, set))
+            {
+                reason = LeagueProgression.LeagueGateLabel(slot, set);
+                return false;
+            }
             int cost = ComponentCost(slot, set);
             if (p.scrap < cost) { reason = $"NEED {cost} CR"; return false; }
             reason = $"BUY {cost} CR";
@@ -489,16 +548,14 @@ namespace IronFauna.Pilots
             return true;
         }
 
-        // ---------------------------------------------------------------- Dojo Moves & Custom Specials
+        // ---------------------------------------------------------------- Dojo Special Moves
         public static bool IsMoveUnlocked(PilotProfile p, string moveId)
         {
             if (string.IsNullOrEmpty(moveId)) return false;
             if (CombatMoveCatalog.IsStarter(moveId)) return true;
             if (p == null) return false;
             p.EnsureSize();
-            if (p.unlockedMoves.Contains(moveId)) return true;
-            foreach (var c in p.customSpecials) if (c != null && c.id == moveId) return true;
-            return false;
+            return p.unlockedMoves.Contains(moveId);
         }
 
         public static bool BuyMove(PilotProfile p, CombatMoveDef move)
@@ -509,44 +566,38 @@ namespace IronFauna.Pilots
             if (p.Level < move.minLevel || p.scrap < move.cost) return false;
             p.scrap -= move.cost;
             p.unlockedMoves.Add(move.id);
+            if (!p.specialMoveOrder.Contains(move.id)) p.specialMoveOrder.Add(move.id);
             PilotStore.Save();
             return true;
         }
 
-        public static CustomSpecialMove FindCustomSpecial(PilotProfile p, string id)
+        public static List<string> GetOrderedSpecialMoves(PilotProfile p)
         {
-            if (p == null || string.IsNullOrEmpty(id) || p.customSpecials == null) return null;
-            foreach (var c in p.customSpecials) if (c != null && c.id == id) return c;
-            return null;
-        }
-
-        public static void EquipSpecialSlot(PilotProfile p, int slotIndex, string moveOrCustomId)
-        {
-            if (p == null || slotIndex < 0 || slotIndex >= 4 || string.IsNullOrEmpty(moveOrCustomId)) return;
+            var res = new List<string>();
+            if (p == null) { res.AddRange(CombatMoveCatalog.StarterMoveIds); return res; }
             p.EnsureSize();
-            if (!IsMoveUnlocked(p, moveOrCustomId)) return;
-            p.equippedSpecials[slotIndex] = moveOrCustomId;
-            PilotStore.Save();
-        }
-
-        public static CustomSpecialMove SaveCustomSpecial(PilotProfile p, string name, string openerId, string linkId, string finisherId, int vfxStyle, string existingId = null)
-        {
-            if (p == null) return null;
-            p.EnsureSize();
-            string cleanName = string.IsNullOrWhiteSpace(name) ? "CUSTOM FINISHER" : name.Trim().ToUpperInvariant();
-            CustomSpecialMove entry = !string.IsNullOrEmpty(existingId) ? FindCustomSpecial(p, existingId) : null;
-            if (entry == null)
+            foreach (var id in p.specialMoveOrder)
             {
-                entry = new CustomSpecialMove { id = "custom_" + Guid.NewGuid().ToString("N").Substring(0, 8) };
-                p.customSpecials.Insert(0, entry);
+                if (!string.IsNullOrEmpty(id) && CombatMoveCatalog.Find(id) != null && !res.Contains(id))
+                    res.Add(id);
             }
-            entry.name = cleanName;
-            entry.openerId = openerId;
-            entry.linkId = linkId;
-            entry.finisherId = finisherId;
-            entry.vfxStyle = vfxStyle;
+            if (res.Count == 0) res.AddRange(CombatMoveCatalog.StarterMoveIds);
+            return res;
+        }
+
+        public static bool MoveSpecialInOrder(PilotProfile p, int fromIndex, int toIndex)
+        {
+            if (p == null) return false;
+            p.EnsureSize();
+            int n = p.specialMoveOrder.Count;
+            if (n <= 1 || fromIndex < 0 || fromIndex >= n) return false;
+            toIndex = Mathf.Clamp(toIndex, 0, n - 1);
+            if (fromIndex == toIndex) return false;
+            string id = p.specialMoveOrder[fromIndex];
+            p.specialMoveOrder.RemoveAt(fromIndex);
+            p.specialMoveOrder.Insert(toIndex, id);
             PilotStore.Save();
-            return entry;
+            return true;
         }
 
         public static void CollectVisualMods(PilotProfile p, List<string> dst)
@@ -637,11 +688,11 @@ namespace IronFauna.Pilots
             MechConditionManager.ApplyMatchWear(p, won ? 14f : 24f);
             // Rotate the Black Market stock after every played round!
             BlackMarketManager.OnRoundPlayed();
-            // Roll a salvaged loot part on victory or KO!
+            // Roll a salvaged loot part from your unlocked League rarity pool on victory or KO!
             string lootNote = "";
             if (won || kos > 0)
             {
-                var drop = PartGenerator.RollMysteryCrate(blackMarketCrate: false);
+                var drop = LeagueProgression.RollLeagueSalvagePart(p);
                 p.AddInventoryPart(drop, equipImmediately: false);
                 lootNote = $"  //  LOOT: [{ClamshellCatalog.RarityLabel(drop.rarity)}] {ClamshellCatalog.PartName(drop.slot, drop.set).ToUpperInvariant()}";
             }

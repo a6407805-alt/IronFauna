@@ -28,7 +28,8 @@ namespace IronFauna.Brawl
         public int totalFighters = 8;      // up to 8 fighters in the arena
         public BrawlNetRole netRole = BrawlNetRole.Offline;
         public string joinCode = "";       // online JOIN: the host's Relay join code
-        public int campaignAct = 0;        // 0..4 across the 5 stages
+        public int campaignAct = 0;        // 0..6 across the 7 acts
+        public int tournamentLeague = 0;   // 0..4 across the 5 Fighting Leagues (Scrap Pit -> Apex)
     }
 
     /// <summary>
@@ -120,17 +121,19 @@ namespace IronFauna.Brawl
             if (_pilotsPaid) return;
             _pilotsPaid = true;
             var lines = new List<string>();
+            int leagueCleared = (config.mode == BrawlGameMode.TournamentCampaign && _tournament != null && _tournament.IsFinalRound && _roundWon)
+                ? _tournament.leagueIndex : -1;
             foreach (var f in _fighters)
             {
                 if (f.pilot == null) continue;
                 bool won = config.mode == BrawlGameMode.FreeForAll ? !f.out_ : _roundWon;
                 if (f.remote != null)
                 {
-                    // an online friend's pilot lives on their PC: send them their numbers, they save the pay there
+                    // an online friend's pilot lives on their PC: send them their numbers + any League clear!
                     if (NetHost)
                     {
-                        float dmg = f.damageDealt; int kos = f.kos;
-                        _net.SendTo(f.remote, MechBrawlNet.PResult, w => { w.Write(dmg); w.Write(kos); w.Write(won); }, true);
+                        float dmg = f.damageDealt; int kos = f.kos; int lc = won ? leagueCleared : -1;
+                        _net.SendTo(f.remote, MechBrawlNet.PResult, w => { w.Write(dmg); w.Write(kos); w.Write(won); w.Write(lc); }, true);
                     }
                     continue;
                 }
@@ -176,7 +179,7 @@ namespace IronFauna.Brawl
                 if (existing != null) Destroy(existing.gameObject);
             }
             var m = new GameObject("MechBrawlMatch").AddComponent<MechBrawlMatch>();
-            m._loadout = loadout != null ? loadout.Clone() : MechLoadout.Default();
+            m._loadout = loadout != null ? loadout.Clone() : MechLoadout.CreateWireframeStarter();
             m._camera = camera != null ? camera : Camera.main;
             if (matchConfig != null) m.config = matchConfig;
             m.Setup();
@@ -220,7 +223,9 @@ namespace IronFauna.Brawl
             else if (config.mode == BrawlGameMode.TournamentCampaign)
             {
                 _tournament = new TournamentState();
-                _tournament.GenerateNewBracket(_loadout);
+                var p0 = PilotFor(0);
+                if (p0 != null && p0.loadout != null) _loadout = p0.loadout.Clone();
+                _tournament.GenerateNewBracket(_loadout, config.tournamentLeague, p0);
                 _bracketOverlay = new TournamentBracketOverlay();
                 _bracketOverlay.Build(transform);
                 _repairBay = new TournamentRepairBay();
@@ -299,7 +304,13 @@ namespace IronFauna.Brawl
             menu.OpenFromMatchAt(OnReturnedFromLobbyGarage, hubScreen, back, save);
         }
 
-        private void ShowTournamentBracket()
+        private void RefreshTournamentBracketUi()
+        {
+            if (_bracketOverlay != null && _bracketOverlay.IsVisible && _tournament != null)
+                ShowTournamentBracket(resetReadyCheck: false);
+        }
+
+        private void ShowTournamentBracket(bool resetReadyCheck = false)
         {
             if (_bracketOverlay == null || _tournament == null) return;
             MenuMusic.Play("tournament");   // the bracket between bouts used to be silent
@@ -307,17 +318,56 @@ namespace IronFauna.Brawl
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
             if (_repairBay != null) _repairBay.Hide();
-            if (NetHost) BroadcastLobbyState($"HOST IN TOURNAMENT BRACKET — {_tournament.CurrentRoundName}");
+
+            if (NetHost)
+            {
+                string oppName = _tournament.CurrentOpponent != null ? _tournament.CurrentOpponent.callsign : "RIVAL";
+                string banner = $"READY UP FOR {_tournament.CurrentRoundName}  VS  {oppName}";
+                if (resetReadyCheck) BeginNewReadyUpSequence(banner);
+                else BroadcastLobbyState(banner);
+            }
+
+            var p0 = PilotFor(0);
+            if (p0 != null && p0.loadout != null) _loadout = p0.loadout.Clone();
+            _tournament.RefreshPlayerRank(p0, _loadout);
+
+            var onlineRoster = NetHost && _net != null && _net.Players.Count > 0 ? BuildHostLobbyPlayers() : null;
             _bracketOverlay.Show(
                 _tournament,
                 Mathf.Clamp(config.localPlayers, 1, 4) + (NetHost && _net != null ? _net.Players.Count : 0),
-                onFight: LaunchTournamentBout,
-                onRematch: () => { _tournament.PrepareRematch(); LaunchTournamentBout(); },
-                onNewTournament: () => { _tournament.GenerateNewBracket(_loadout); ShowTournamentBracket(); },
+                onFight: () => LaunchTournamentBout(false),
+                onRematch: () => { _tournament.PrepareRematch(); LaunchTournamentBout(false); },
+                onNewTournament: () =>
+                {
+                    var pp = PilotFor(0);
+                    if (pp != null && pp.loadout != null) _loadout = pp.loadout.Clone();
+                    _tournament.GenerateNewBracket(_loadout, _tournament.leagueIndex, pp);
+                    ShowTournamentBracket(resetReadyCheck: true);
+                },
                 onMainMenu: Exit,
                 onRepairBay: ShowRepairBay,
                 onGarage: () => OpenLobbyGarage(false),
-                onHub: OpenGarageHub);
+                onHub: OpenGarageHub,
+                onlinePlayers: onlineRoster,
+                onForceFight: () => LaunchTournamentBout(true),
+                onNextLeague: () =>
+                {
+                    var pp = PilotFor(0);
+                    if (pp != null && pp.loadout != null) _loadout = pp.loadout.Clone();
+                    int nextL;
+                    if (pp != null && pp.weightDivision > _tournament.weightDivision)
+                    {
+                        // Just beat Apex Championship & moved up to Middleweight / Heavyweight Division -> restart from L1!
+                        nextL = 0;
+                    }
+                    else
+                    {
+                        nextL = Mathf.Clamp(_tournament.leagueIndex + 1, 0, LeagueProgression.LeagueCount - 1);
+                    }
+                    config.tournamentLeague = nextL;
+                    _tournament.GenerateNewBracket(_loadout, nextL, pp);
+                    ShowTournamentBracket(resetReadyCheck: true);
+                });
         }
 
         private void ShowRepairBay()
@@ -328,12 +378,18 @@ namespace IronFauna.Brawl
             if (_bracketOverlay != null) _bracketOverlay.Hide();
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
-            if (NetHost) BroadcastLobbyState($"HOST IN REPAIR BAY — {_tournament.CurrentRoundName}");
-            _repairBay.Show(_tournament.garage, ShowTournamentBracket);
+            if (NetHost) BroadcastLobbyState($"HOST IN REPAIR BAY — READY UP FOR {_tournament.CurrentRoundName}");
+            _repairBay.Show(_tournament.garage, () => ShowTournamentBracket(resetReadyCheck: false));
         }
 
-        private void LaunchTournamentBout()
+        private void LaunchTournamentBout(bool force = false)
         {
+            if (NetHost && !force && !AllRemotePlayersReady())
+            {
+                HostPingUnreadyPlayers();
+                return;
+            }
+            _hostWaitingBanner = "";
             if (_bracketOverlay != null) _bracketOverlay.Hide();
             if (_repairBay != null) _repairBay.Hide();
             if (_pause != null) _pause.lockCursorOnClose = true;
@@ -464,14 +520,23 @@ namespace IronFauna.Brawl
                 {
                     int presetIdx = SelectPresetForSlot(i, team);
                     l = MechLoadout.CreatePreset(presetIdx, out string presetName, out _);
-                    string[] botMods = { "frame", "knuckle", "servo", "coolant", "joints", "gyro" };
-                    l.visualMods.Add(botMods[i % botMods.Length]);
+                    // Dynamically rank-match every FFA / Squad / Co-op bot around YOUR bot's live Power Rating!
+                    var myRank = MechRankSystem.EvaluatePilot(PilotFor(0), _loadout);
+                    int baseBotPwr = config.mode == BrawlGameMode.CoopCampaign
+                        ? Mathf.Max(myRank.powerRating, config.campaignAct * 240)
+                        : myRank.powerRating;
+                    int targetPwr = Mathf.Max(0, baseBotPwr + ((i % 3) - 1) * 40);
+                    MechRankSystem.ConfigureBotForTargetPower(targetPwr, false, out int armorSlots, out int botAiTier, out float botSkill, out float botHp, out var botMods);
+                    LeagueProgression.ApplyArmorCoverage(l, armorSlots, i * 13 + presetIdx);
+                    if (botMods != null && botMods.Count > 0) l.visualMods.AddRange(botMods);
+                    var botRank = MechRankSystem.EvaluateBot(l, l.visualMods, botAiTier, 0);
                     string shortTitle = presetName.Split(' ')[0];
-                    label = team == 1 ? $"ALLY {shortTitle}" : $"{shortTitle} {i}";
-                    if (config.mode == BrawlGameMode.CoopCampaign)
-                    {
-                        hpMult = 0.85f + config.campaignAct * 0.12f;
-                    }
+                    label = team == 1 ? $"ALLY {shortTitle} [{botRank.letter}]" : $"{shortTitle} {i} [{botRank.letter}]";
+                    hpMult = config.mode == BrawlGameMode.CoopCampaign ? Mathf.Max(botHp, 0.80f + config.campaignAct * 0.12f) : botHp;
+                    var botSpawned = Spawn(label, l, pos, yaw, false, -1, team, false, hpMult, null, botSkill, null, botAiTier);
+                    _fighters.Add(botSpawned);
+                    _ragdollList.Add(botSpawned.ragdoll);
+                    continue;
                 }
 
                 Camera playerCam = isLocalPlayer && i < _playerCams.Count ? _playerCams[i].GetComponent<Camera>() : null;
@@ -721,6 +786,7 @@ namespace IronFauna.Brawl
                 {
                     int partnerPreset = ((opp != null ? opp.presetIndex : 1) + i + 2) % MechLoadout.PresetCount;
                     rl = MechLoadout.CreatePreset(partnerPreset, out string pName, out _);
+                    if (opp != null) LeagueProgression.ApplyArmorCoverage(rl, opp.armorSlots, i * 11 + partnerPreset);
                     rLabel = pName.Split(' ')[0] + " TAG";
                     rHp = opp != null ? Mathf.Max(0.9f, opp.hpMult * 0.85f) : 0.95f;
                     rSkill = opp != null ? Mathf.Clamp(opp.skill - 0.08f, 0.42f, 0.80f) : 0.55f;
@@ -728,7 +794,8 @@ namespace IronFauna.Brawl
 
                 int tier = i == 0 && opp != null ? opp.bossTier : 0;
                 float? bossScale = tier == 2 ? 1.38f : tier == 1 ? 1.26f : (float?)null;
-                var rival = Spawn(rLabel, rl, pos, 180f, false, -1, 2, rBoss, rHp, null, rSkill, bossScale);
+                int aiTier = opp != null ? opp.aiMoveTier : Mathf.Clamp(_tournament.leagueIndex, 0, 4);
+                var rival = Spawn(rLabel, rl, pos, 180f, false, -1, 2, rBoss, rHp, null, rSkill, bossScale, aiTier);
                 if (tier > 0) ApplyBossBuffs(rival, tier);
                 _fighters.Add(rival);
                 _ragdollList.Add(rival.ragdoll);
@@ -776,7 +843,7 @@ namespace IronFauna.Brawl
             }
         }
 
-        private Fighter Spawn(string name, MechLoadout l, Vector3 pos, float yaw, bool player, int localPlayerIdx, int team, bool isBoss, float hpMult, Camera playerCam, float? customAiSkill = null, float? scaleOverride = null)
+        private Fighter Spawn(string name, MechLoadout l, Vector3 pos, float yaw, bool player, int localPlayerIdx, int team, bool isBoss, float hpMult, Camera playerCam, float? customAiSkill = null, float? scaleOverride = null, int aiMoveTier = -1)
         {
             var f = new Fighter { name = name, player = player, localPlayerIndex = localPlayerIdx, team = team, isBoss = isBoss };
             Quaternion rot = Quaternion.Euler(0f, yaw, 0f);
@@ -822,15 +889,22 @@ namespace IronFauna.Brawl
             {
                 var inp = f.ghostGo.AddComponent<MechBoxerPlayerInput>();
                 inp.playerIndex = Mathf.Max(0, localPlayerIdx);
+                if (localPlayerIdx == 0) inp.externalSpecialControl = true;
                 if (playerCam != null) f.ghost.moveReference = playerCam.transform;
                 f.ghost.lockOn = false;
             }
             else
             {
                 var ai = f.ghostGo.AddComponent<MechBoxerAI>();
+                int defaultLeague = config.mode == BrawlGameMode.CoopCampaign
+                    ? Mathf.Clamp(config.campaignAct / 2, 0, 4)
+                    : LeagueProgression.ActiveLeagueIndex(PilotFor(0));
+                ai.moveTier = aiMoveTier >= 0 ? Mathf.Clamp(aiMoveTier, 0, 4) : (isBoss ? Mathf.Min(4, defaultLeague + 1) : defaultLeague);
+                float leagueSkill = Mathf.Lerp(0.24f, 0.84f, ai.moveTier / 4f);
                 ai.skill = customAiSkill.HasValue
                     ? customAiSkill.Value
-                    : isBoss ? 0.82f : (config.mode == BrawlGameMode.CoopCampaign ? Mathf.Clamp(0.42f + config.campaignAct * 0.1f, 0.4f, 0.85f) : Random.Range(0.42f, 0.72f));
+                    : isBoss ? Mathf.Clamp(leagueSkill + 0.16f, 0.45f, 0.96f)
+                    : Mathf.Clamp(leagueSkill + Random.Range(-0.04f, 0.06f), 0.20f, 0.88f);
                 ai.edgeHalfSize = IslandRadius * 0.6f;
             }
 
@@ -1026,25 +1100,7 @@ namespace IronFauna.Brawl
 
         private void UpdateMoveLabel()
         {
-            if (_moveLabel == null) return;
-            if (_input == null && _fighters.Count > 0 && _fighters[0].ghost != null) _input = _fighters[0].ghost.GetComponent<MechBoxerPlayerInput>();
-            if (_input == null) return;
-            var activeGhost = (_fighters.Count > 0 && _fighters[0].out_ && _playerCams.Count > 0 && _playerCams[0].player != null)
-                ? _playerCams[0].player.ghost
-                : (_fighters.Count > 0 ? _fighters[0].ghost : null);
-            if (activeGhost != null && activeGhost.ActiveMove != PunchType.None)
-            {
-                _input.SelectMove(activeGhost.ActiveMove);
-            }
-            var list = MechBoxer.Specials;
-            int i = _input.SpecialIndex, n = list.Length;
-            string prev = MechBoxer.MoveName(list[(i - 1 + n) % n]), cur = MechBoxer.MoveName(list[i]), next = MechBoxer.MoveName(list[(i + 1) % n]);
-            bool executing = activeGhost != null && activeGhost.Punching;
-            string curStr = executing ? $"<color=#FFC83A>{cur}</color>" : cur;
-            string footer = executing && activeGhost.ActiveMove != PunchType.None
-                ? $"<color=#FFC83A>EXECUTING: {MechBoxer.MoveName(activeGhost.ActiveMove)}</color>"
-                : $"<color=#A9D4FF>SCROLL PICK ({i + 1}/{n}) · SPACE THROW</color>";
-            _moveLabel.text = $"<size=15><color=#8592A3>{prev}</color></size>\n<size=26>{curStr}</size>\n<size=15><color=#8592A3>{next}</color></size>\n<size=13>{footer}</size>";
+            UpdateUnifiedAbilityScrollHud();
         }
 
         private void Banner(string text, float seconds, bool broadcast = true)
@@ -1384,17 +1440,22 @@ namespace IronFauna.Brawl
                 {
                     if (_tournament.tournamentWon)
                     {
-                        _tournament.GenerateNewBracket(_loadout);
-                        ShowTournamentBracket();
+                        var pp = PilotFor(0);
+                        if (pp != null && pp.loadout != null) _loadout = pp.loadout.Clone();
+                        var liveRank = MechRankSystem.EvaluatePilot(pp, _loadout);
+                        int nextL = Mathf.Clamp(Mathf.Max(_tournament.leagueIndex + 1, MechRankSystem.LeagueIndexForRankTier(liveRank.tier)), 0, LeagueProgression.LeagueCount - 1);
+                        config.tournamentLeague = nextL;
+                        _tournament.GenerateNewBracket(_loadout, nextL, pp);
+                        ShowTournamentBracket(resetReadyCheck: true);
                     }
                     else if (_tournament.playerEliminated)
                     {
                         _tournament.PrepareRematch();
-                        LaunchTournamentBout();
+                        LaunchTournamentBout(false);
                     }
                     else
                     {
-                        LaunchTournamentBout();
+                        LaunchTournamentBout(false);
                     }
                 }
                 return;
@@ -1438,7 +1499,11 @@ namespace IronFauna.Brawl
                 Cursor.visible = false;
             }
 
-            if (NetHost) HostNetTick();
+            if (NetHost)
+            {
+                TickRoundSyncAndCountdown(Time.unscaledDeltaTime);
+                HostNetTick();
+            }
             TickNetStatus();
 
             UpdateMoveLabel();
@@ -1571,8 +1636,18 @@ namespace IronFauna.Brawl
                     if (config.mode == BrawlGameMode.TournamentCampaign && _tournament != null)
                     {
                         if (_fighters.Count > 0) _tournament.garage.CaptureFromFighter(_fighters[0].ragdoll);
+                        bool wasWon = _tournament.tournamentWon;
                         _tournament.RecordPlayerResult(_roundWon);
-                        ShowTournamentBracket();
+                        if (_tournament.tournamentWon && !wasWon)
+                        {
+                            // End-of-League Completion Reward: unlock next League + new Shop part rarities + 2 Part Crates!
+                            string grantLine = LeagueProgression.GrantLeagueCompletionRewards(PilotFor(0), _tournament.leagueIndex);
+                            _tournament.leagueRewardBanner = grantLine;
+                            if (!string.IsNullOrEmpty(grantLine)) _tournament.lastRoundFeed = grantLine;
+                            for (int pi = 1; pi < Mathf.Clamp(config.localPlayers, 1, 4); pi++)
+                                LeagueProgression.GrantLeagueCompletionRewards(PilotFor(pi), _tournament.leagueIndex);
+                        }
+                        ShowTournamentBracket(resetReadyCheck: true);
                         return;
                     }
                     if (!NetHost && !NetClient)
@@ -1581,6 +1656,12 @@ namespace IronFauna.Brawl
                         return;
                     }
                     AdvanceCampaignAct();
+                    // Online FFA / Team Brawl / Co-op: require a fresh Ready-Up sequence before every new round!
+                    if (NetHost && _net != null && _net.Players.Count > 0)
+                    {
+                        HostEnterNextRoundReadyLobby(_lastBannerText);
+                        return;
+                    }
                     StartRound();
                 }
             }

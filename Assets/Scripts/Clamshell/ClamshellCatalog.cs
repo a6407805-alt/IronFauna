@@ -92,7 +92,7 @@ namespace IronFauna.Clamshell
         {
             PartRarity.Common,    // 01 Ironclad
             PartRarity.Common,    // 02 Bastion
-            PartRarity.Uncommon,  // 03 Overclock
+            PartRarity.Common,    // 03 Overclock (League 1 Lightweight starter tier!)
             PartRarity.Uncommon,  // 04 Ripjaw
             PartRarity.Uncommon,  // 05 Afterburn
             PartRarity.Rare,      // 06 Voltaic
@@ -416,6 +416,59 @@ namespace IronFauna.Clamshell
         public static string Perk(ClamshellSetArchetype style) =>
             SetTraitCatalog.Get(style).description + " Full effect at 16 halves (half the robot). " + Perks[Index(style)];
         public static PartStats Stats(ClamshellSetArchetype style) => StyleBaseStats[Index(style)];
+
+        private static readonly MechWeightClass[] StyleWeightTiers =
+        {
+            MechWeightClass.Medium, // 01 Ironclad (Common)
+            MechWeightClass.Heavy,  // 02 Bastion (Common)
+            MechWeightClass.Light,  // 03 Overclock (Common)
+            MechWeightClass.Medium, // 04 Ripjaw (Uncommon)
+            MechWeightClass.Light,  // 05 Afterburn (Uncommon)
+            MechWeightClass.Medium, // 06 Voltaic (Rare)
+            MechWeightClass.Medium, // 07 Salvo (Rare)
+            MechWeightClass.Heavy,  // 08 Goliath (Rare)
+            MechWeightClass.Light,  // 09 Mantis (Rare)
+            MechWeightClass.Heavy,  // 10 Aegis (Superior)
+            MechWeightClass.Light,  // 11 Valkyrie (Rare)
+            MechWeightClass.Heavy,  // 12 Anvil (Common)
+            MechWeightClass.Medium, // 13 Ronin (Superior)
+            MechWeightClass.Heavy,  // 14 Hazard (Uncommon)
+            MechWeightClass.Light,  // 15 Wraith (Epic)
+            MechWeightClass.Heavy,  // 16 Titan (Epic)
+            MechWeightClass.Medium, // 17 Scrapper (Common)
+            MechWeightClass.Medium, // 18 Driller (Uncommon)
+            MechWeightClass.Light,  // 19 Cryo (Rare)
+            MechWeightClass.Light,  // 20 Venom (Superior)
+            MechWeightClass.Heavy,  // 21 Inferno (Epic)
+            MechWeightClass.Heavy,  // 22 Kraken (Exotic)
+            MechWeightClass.Medium, // 23 Oni (Exotic)
+            MechWeightClass.Light,  // 24 Tempest (Exotic)
+            MechWeightClass.Heavy,  // 25 Pharaoh (Legendary)
+            MechWeightClass.Light,  // 26 Seraph (Legendary)
+            MechWeightClass.Medium, // 27 Voidwalker (Mythic)
+        };
+
+        public static MechWeightClass WeightTier(ClamshellSetArchetype style) => StyleWeightTiers[Index(style)];
+
+        public static string WeightTierLabel(MechWeightClass wc)
+        {
+            switch (wc)
+            {
+                case MechWeightClass.Light: return "LIGHT";
+                case MechWeightClass.Heavy: return "HEAVY";
+                default: return "MEDIUM";
+            }
+        }
+
+        public static Color WeightTierColor(MechWeightClass wc)
+        {
+            switch (wc)
+            {
+                case MechWeightClass.Light: return IronFaunaPalette.CyanEnergy;
+                case MechWeightClass.Heavy: return IronFaunaPalette.HazardYellow;
+                default: return IronFaunaPalette.OrangeJointCore;
+            }
+        }
 
         public static ClamshellSetArchetype Cycle(ClamshellSetArchetype style, int delta)
         {

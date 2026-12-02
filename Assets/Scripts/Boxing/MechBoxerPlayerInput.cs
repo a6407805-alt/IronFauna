@@ -24,6 +24,8 @@ namespace IronFauna.Boxing
         [Tooltip("0 = Player 1 (WASD/Mouse or Pad 0), 1..3 = Local Co-Op Players 2..4 (Gamepads or IJKL/Arrows for P2)")]
         public int playerIndex;
         public bool allowMouseAndWasd = true;
+        /// <summary>When true, MechBrawlMatch drives the unified Scroll-Wheel Dojo/Special ability menu on Scroll + Space/RT.</summary>
+        public bool externalSpecialControl;
 
         private MechBoxer _boxer;
         private MechBoxerAI _idleAi;
@@ -129,7 +131,7 @@ namespace IronFauna.Boxing
                     slip |= kb.cKey.wasPressedThisFrame;
                     crouch |= kb.xKey.isPressed; // X only so Alt+Tab never locks crouch on!
                     if (kb.zKey.wasPressedThisFrame) _sitToggle = !_sitToggle;
-                    if (kb.spaceKey.wasPressedThisFrame) punch = SelectedSpecial;
+                    if (!externalSpecialControl && kb.spaceKey.wasPressedThisFrame) punch = SelectedSpecial;
                     sprint |= kb.leftCtrlKey.isPressed;
                     grab |= kb.gKey.isPressed;
                 }
@@ -137,11 +139,14 @@ namespace IronFauna.Boxing
                 {
                     if (mouse.leftButton.wasPressedThisFrame) punch = PunchType.Jab;
                     if (mouse.rightButton.wasPressedThisFrame) punch = PunchType.Cross;
-                    float sc = mouse.scroll.ReadValue().y;
-                    if (Mathf.Abs(sc) > 0.01f)
+                    if (!externalSpecialControl)
                     {
-                        _scrollAcc += Mathf.Sign(sc);
-                        Cycle(sc > 0f ? -1 : 1);
+                        float sc = mouse.scroll.ReadValue().y;
+                        if (Mathf.Abs(sc) > 0.01f)
+                        {
+                            _scrollAcc += Mathf.Sign(sc);
+                            Cycle(sc > 0f ? -1 : 1);
+                        }
                     }
                 }
             }
@@ -181,9 +186,12 @@ namespace IronFauna.Boxing
                 crouch |= pad.rightStickButton.isPressed;
                 if (pad.dpad.down.wasPressedThisFrame) _sitToggle = !_sitToggle;
                 if (pad.dpad.up.wasPressedThisFrame) punch = PunchType.FrontKick;
-                if (pad.dpad.right.wasPressedThisFrame) Cycle(1);
-                if (pad.dpad.left.wasPressedThisFrame) Cycle(-1);
-                if (pad.rightTrigger.wasPressedThisFrame) punch = SelectedSpecial;
+                if (!externalSpecialControl)
+                {
+                    if (pad.dpad.right.wasPressedThisFrame) Cycle(1);
+                    if (pad.dpad.left.wasPressedThisFrame) Cycle(-1);
+                    if (pad.rightTrigger.wasPressedThisFrame) punch = SelectedSpecial;
+                }
                 sprint |= pad.leftStickButton.isPressed;
             }
 

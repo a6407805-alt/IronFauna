@@ -99,15 +99,15 @@ namespace IronFauna.Menu.Lobby
             _chevron = Icon(barRt, LobbyIcons.Icon.ChevronDown, Vector2.zero, 34f);
             MenuUI.Place(_chevron.rectTransform, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-56f, -17f), new Vector2(-22f, 17f));
 
-            // ---- drawer
+            // ---- drawer (right-aligned to the top-right SQUAD bar so it never clips off the right screen edge!)
             var drawer = MenuUI.Panel(_root, "Drawer", IronFaunaPalette.WithAlpha(IronFaunaPalette.UiPanel, 0.94f));
             _drawer = drawer.gameObject;
             var dRt = drawer.rectTransform;
-            dRt.anchorMin = new Vector2(0f, 1f);
+            dRt.anchorMin = new Vector2(1f, 1f);
             dRt.anchorMax = new Vector2(1f, 1f);
-            dRt.pivot = new Vector2(0.5f, 1f);
+            dRt.pivot = new Vector2(1f, 1f);
             dRt.anchoredPosition = new Vector2(0f, -72f);
-            dRt.sizeDelta = new Vector2(0f, 600f);
+            dRt.sizeDelta = new Vector2(Width, 600f);
             var fitter = drawer.gameObject.AddComponent<ContentSizeFitter>();
             fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
             var stack = MenuUI.VStack(drawer.gameObject, 8f, 14);

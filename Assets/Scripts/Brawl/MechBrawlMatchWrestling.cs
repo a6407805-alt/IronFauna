@@ -31,7 +31,7 @@ namespace IronFauna.Brawl
             public int stageIdx;
             public float stageT;
             public bool hoistApplied;
-            public bool hitApplied;
+            public int hitsLanded;
         }
 
         private sealed class ActivePinState
@@ -44,15 +44,13 @@ namespace IronFauna.Brawl
             public Vector3 pinSpot;
         }
 
-        private readonly float[] _specialCooldowns = new float[4];
+        private float _specialCooldown;
+        private int _scrollAbilityIdx;
+        private readonly List<string> _usableAbilitiesCache = new List<string>();
         private ActiveSpecialSeq _activeSpecial;
         private ActivePinState _activePin;
 
-        // Bottom-center Special Menu Bar HUD + Pinfall Overlay
-        private GameObject _specialBarRoot;
-        private readonly Image[] _specSlotBg = new Image[4];
-        private readonly Text[] _specSlotName = new Text[4];
-        private readonly Text[] _specSlotMeta = new Text[4];
+        // Floating Pin-Down prompt & center-screen 1-2-3 Pinfall Overlay (all abilities live in the unified bottom-left Scroll Wheel card!)
         private GameObject _pinPromptGo;
         private Text _pinPromptText;
 
@@ -65,44 +63,18 @@ namespace IronFauna.Brawl
         {
             _activeSpecial = null;
             _activePin = null;
-            for (int i = 0; i < 4; i++) _specialCooldowns[i] = 0f;
+            _specialCooldown = 0f;
+            _scrollAbilityIdx = 0;
             if (_pinOverlayGo != null) _pinOverlayGo.SetActive(false);
             if (_pinPromptGo != null) _pinPromptGo.SetActive(false);
         }
 
         private void BuildSpecialBarHud(Transform root)
         {
-            // Bottom-center compact 4-Slot Special Menu Bar
-            var bar = MenuUI.NewRect(root, "SpecialMenuBar");
-            _specialBarRoot = bar.gameObject;
-            MenuUI.Place(bar, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-460f, 18f), new Vector2(460f, 92f));
-            var h = MenuUI.HStack(bar.gameObject, 10f, 0);
-            h.childForceExpandWidth = true;
-
-            for (int i = 0; i < 4; i++)
-            {
-                var card = MenuUI.Panel(bar, "SpecSlot_" + i, IronFaunaPalette.WithAlpha(IronFaunaPalette.UiPanel, 0.86f));
-                MenuUI.Size(card, 74f, 160f, 1f);
-                _specSlotBg[i] = card;
-
-                var edge = MenuUI.Panel(card.transform, "TopEdge", IronFaunaPalette.HazardYellow);
-                MenuUI.Place(edge.rectTransform, new Vector2(0f, 1f), Vector2.one, new Vector2(0f, -4f), Vector2.zero);
-
-                var lbl = MenuUI.Label(card.transform, $"[{i + 1}] SPECIAL", 17, IronFaunaPalette.UiText, TextAnchor.MiddleCenter, FontStyle.Bold);
-                MenuUI.Place(lbl.rectTransform, new Vector2(0f, 0.44f), Vector2.one, new Vector2(6f, 0f), new Vector2(-6f, -6f));
-                MenuUI.Fit(lbl, 11);
-                _specSlotName[i] = lbl;
-
-                var meta = MenuUI.Label(card.transform, "READY", 14, IronFaunaPalette.CyanEnergy, TextAnchor.MiddleCenter, FontStyle.Bold);
-                MenuUI.Place(meta.rectTransform, Vector2.zero, new Vector2(1f, 0.44f), new Vector2(6f, 4f), new Vector2(-6f, 0f));
-                MenuUI.Fit(meta, 10);
-                _specSlotMeta[i] = meta;
-            }
-
-            // Floating "[E] PIN DOWN!" callout pill right above the Special Bar
+            // Floating "[E] PIN DOWN!" callout pill at bottom-center when next to a downed opponent
             var pinPill = MenuUI.Panel(root, "PinPromptPill", IronFaunaPalette.WithAlpha(IronFaunaPalette.CrimsonFront, 0.92f));
             _pinPromptGo = pinPill.gameObject;
-            MenuUI.Place(pinPill.rectTransform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-210f, 100f), new Vector2(210f, 146f));
+            MenuUI.Place(pinPill.rectTransform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-220f, 36f), new Vector2(220f, 84f));
             _pinPromptText = MenuUI.Label(pinPill.transform, "[E] PIN DOWN! (1-2-3)", 22, IronFaunaPalette.HazardYellow, TextAnchor.MiddleCenter, FontStyle.Bold);
             MenuUI.Fill(_pinPromptText.rectTransform);
             _pinPromptGo.SetActive(false);
@@ -131,17 +103,52 @@ namespace IronFauna.Brawl
             _pinOverlayGo.SetActive(false);
         }
 
+        /// <summary>
+        /// Collects ALL owned Special Moves for this pilot into ONE unified scroll-wheel list,
+        /// preserving the exact click-and-drag order configured in the Dojo!
+        /// </summary>
+        private List<string> BuildUsableAbilityList(PilotProfile pilot)
+        {
+            _usableAbilitiesCache.Clear();
+            _usableAbilitiesCache.AddRange(PilotUpgrades.GetOrderedSpecialMoves(pilot));
+            return _usableAbilitiesCache;
+        }
+
         private void TickWrestlingAndSpecials(float dt)
         {
             if (_fighters.Count == 0) return;
             Fighter p1 = _fighters[0];
             if (p1 == null || !p1.player || p1.ragdoll == null) return;
 
-            for (int i = 0; i < 4; i++)
-                if (_specialCooldowns[i] > 0f) _specialCooldowns[i] = Mathf.Max(0f, _specialCooldowns[i] - dt);
+            if (_specialCooldown > 0f) _specialCooldown = Mathf.Max(0f, _specialCooldown - dt);
 
             var pilot = p1.pilot ?? PilotStore.ForSlot(0);
-            if (pilot != null) pilot.EnsureSize();
+            var abilities = BuildUsableAbilityList(pilot);
+            if (_scrollAbilityIdx >= abilities.Count || _scrollAbilityIdx < 0) _scrollAbilityIdx = 0;
+
+            // Mouse Scroll Wheel & Gamepad D-Pad Left/Right ALWAYS cycle your unified usable ability wheel!
+            var kb = Keyboard.current;
+            var mouse = Mouse.current;
+            var pad = Gamepad.current;
+            if (abilities.Count > 1 && !MechBoxerPlayerInput.InputBlocked)
+            {
+                int delta = 0;
+                if (mouse != null)
+                {
+                    float sc = mouse.scroll.ReadValue().y;
+                    if (Mathf.Abs(sc) > 0.01f) delta = sc > 0f ? -1 : 1;
+                }
+                if (delta == 0 && pad != null)
+                {
+                    if (pad.dpad.right.wasPressedThisFrame) delta = 1;
+                    else if (pad.dpad.left.wasPressedThisFrame) delta = -1;
+                }
+                if (delta != 0)
+                {
+                    _scrollAbilityIdx = ((_scrollAbilityIdx + delta) % abilities.Count + abilities.Count) % abilities.Count;
+                    UiSfx.Hover();
+                }
+            }
 
             // 1. Tick active Pin-Down 1-2-3 count!
             if (_activePin != null)
@@ -153,12 +160,8 @@ namespace IronFauna.Brawl
                 // 2. Tick active Special Move / 3-Stage Custom Combo!
                 TickActiveSpecial(dt);
             }
-            else if (!p1.out_ && !p1.ragdoll.IsKO && !p1.ragdoll.IsDown)
+            else if (!p1.out_ && !p1.ragdoll.IsKO && !p1.ragdoll.IsDown && !IsRoundLocked && !MechBoxerPlayerInput.InputBlocked)
             {
-                // 3. Check player inputs for Pin-Down [E] and Specials [1/2/3/4]!
-                var kb = Keyboard.current;
-                var pad = Gamepad.current;
-
                 Fighter pinTarget = FindNearestDownedEnemy(p1, 3.9f);
                 if (_pinPromptGo != null)
                 {
@@ -173,32 +176,34 @@ namespace IronFauna.Brawl
                 {
                     StartWrestlingPin(p1, pinTarget);
                 }
-                else if (pilot != null)
+                else
                 {
-                    int slotPressed = -1;
-                    if (kb != null)
+                    // SPACE (or Gamepad RT) triggers the currently scroll-selected ability!
+                    bool triggerScrolled = (kb != null && kb.spaceKey.wasPressedThisFrame)
+                                        || (pad != null && pad.rightTrigger.wasPressedThisFrame);
+                    if (triggerScrolled && abilities.Count > 0)
                     {
-                        if (kb.digit1Key.wasPressedThisFrame) slotPressed = 0;
-                        else if (kb.digit2Key.wasPressedThisFrame) slotPressed = 1;
-                        else if (kb.digit3Key.wasPressedThisFrame) slotPressed = 2;
-                        else if (kb.digit4Key.wasPressedThisFrame) slotPressed = 3;
+                        TryLaunchSpecialById(p1, pilot, abilities[_scrollAbilityIdx]);
                     }
-                    if (slotPressed < 0 && pad != null)
+                    else if (kb != null)
                     {
-                        if (pad.dpad.up.wasPressedThisFrame) slotPressed = 0;
-                        else if (pad.dpad.right.wasPressedThisFrame) slotPressed = 1;
-                        else if (pad.dpad.down.wasPressedThisFrame) slotPressed = 2;
-                        else if (pad.dpad.left.wasPressedThisFrame) slotPressed = 3;
+                        // Optional 1-4 quick-pick shortcuts jump & launch top 4 favorites cleanly
+                        int quick = kb.digit1Key.wasPressedThisFrame ? 0
+                                  : kb.digit2Key.wasPressedThisFrame ? 1
+                                  : kb.digit3Key.wasPressedThisFrame ? 2
+                                  : kb.digit4Key.wasPressedThisFrame ? 3 : -1;
+                        if (quick >= 0 && quick < abilities.Count)
+                        {
+                            _scrollAbilityIdx = quick;
+                            TryLaunchSpecialById(p1, pilot, abilities[quick]);
+                        }
                     }
-                    if (slotPressed >= 0) TryLaunchSpecialSlot(p1, pilot, slotPressed);
                 }
             }
             else if (_pinPromptGo != null)
             {
                 _pinPromptGo.SetActive(false);
             }
-
-            RefreshSpecialBarHud(p1, pilot);
         }
 
         private Fighter FindNearestEnemy(Fighter attacker, float maxRange)
@@ -232,18 +237,30 @@ namespace IronFauna.Brawl
             return best;
         }
 
-        private void TryLaunchSpecialSlot(Fighter attacker, PilotProfile pilot, int slot)
+        private static PunchType FallbackPunchForAnim(MoveAnimKind anim)
         {
-            if (slot < 0 || slot >= 4 || _specialCooldowns[slot] > 0f) return;
-            string id = pilot.equippedSpecials[slot];
-            if (string.IsNullOrEmpty(id)) return;
+            switch (anim)
+            {
+                case MoveAnimKind.UppercutLaunch: return PunchType.Uppercut;
+                case MoveAnimKind.FlurryCombo:    return PunchType.Hook;
+                case MoveAnimKind.SpinKick:       return PunchType.TornadoKick;
+                case MoveAnimKind.HighKick:       return PunchType.Roundhouse;
+                case MoveAnimKind.FlyingKnee:     return PunchType.FlyingKnee;
+                case MoveAnimKind.Dropkick:       return PunchType.RunningDropkick;
+                case MoveAnimKind.LariatSpear:    return PunchType.Spear;
+                default:                          return PunchType.Haymaker;
+            }
+        }
 
-            var custom = PilotUpgrades.FindCustomSpecial(pilot, id);
-            var single = custom == null ? CombatMoveCatalog.Find(id) : null;
-            if (custom == null && single == null) return;
+        private void TryLaunchSpecialById(Fighter attacker, PilotProfile pilot, string id)
+        {
+            if (_specialCooldown > 0f || string.IsNullOrEmpty(id)) return;
 
-            // Special case: Pinfall Cover slot
-            if (single != null && single.isPinAction)
+            var single = CombatMoveCatalog.Find(id);
+            if (single == null) return;
+
+            // Special case: Pinfall Cover
+            if (single.isPinAction)
             {
                 var downed = FindNearestDownedEnemy(attacker, 4.2f);
                 if (downed != null) StartWrestlingPin(attacker, downed);
@@ -251,18 +268,21 @@ namespace IronFauna.Brawl
                 return;
             }
 
-            float staCost;
-            float reach;
-            if (custom != null)
+            // Online Client: forward the mapped physical special punch cleanly to Host via net intent!
+            if (NetClient && attacker.ghost != null)
             {
-                CombatMoveCatalog.ComputeCustomStats(custom, out _, out staCost, out _, out _);
-                reach = 5.6f;
+                var pt = FallbackPunchForAnim(single.anim);
+                var intent = attacker.ghost.intent;
+                intent.punch = pt;
+                attacker.ghost.intent = intent;
+                attacker.ghost.netLastPunch = pt;
+                attacker.ghost.netPunchSerial++;
+                _specialCooldown = 1.6f;
+                return;
             }
-            else
-            {
-                staCost = single.staminaCost;
-                reach = single.range + 1.8f;
-            }
+
+            float staCost = single.staminaCost;
+            float reach = single.range + 1.8f;
 
             if (attacker.ghost != null && attacker.ghost.stamina < staCost)
             {
@@ -278,23 +298,16 @@ namespace IronFauna.Brawl
             }
 
             if (attacker.ghost != null) attacker.ghost.stamina = Mathf.Max(0f, attacker.ghost.stamina - staCost);
-            _specialCooldowns[slot] = custom != null ? 3.2f : 1.9f;
+            _specialCooldown = 1.9f;
 
-            var seq = new ActiveSpecialSeq { attacker = attacker, target = target };
-            if (custom != null)
+            var seq = new ActiveSpecialSeq
             {
-                seq.displayName = custom.name;
-                seq.fxColor = CombatMoveCatalog.VfxColor(custom.vfxStyle);
-                seq.stages.Add(CombatMoveCatalog.Find(custom.openerId) ?? CombatMoveCatalog.AllMoves[1]);
-                seq.stages.Add(CombatMoveCatalog.Find(custom.linkId) ?? CombatMoveCatalog.AllMoves[2]);
-                seq.stages.Add(CombatMoveCatalog.Find(custom.finisherId) ?? CombatMoveCatalog.AllMoves[13]);
-            }
-            else
-            {
-                seq.displayName = single.name;
-                seq.fxColor = CombatMoveCatalog.StyleColor(single.style);
-                seq.stages.Add(single);
-            }
+                attacker = attacker,
+                target = target,
+                displayName = single.name,
+                fxColor = CombatMoveCatalog.StyleColor(single.style),
+            };
+            seq.stages.Add(single);
             _activeSpecial = seq;
             Banner(seq.displayName + "!", 1.3f, true);
             BoxingSfx.Whoosh(0.9f);
@@ -314,6 +327,8 @@ namespace IronFauna.Brawl
             bool isSlam = move.anim == MoveAnimKind.SuplexThrow || move.anim == MoveAnimKind.PowerbombSlam
                        || move.anim == MoveAnimKind.PiledriverDrop || move.anim == MoveAnimKind.ChokeslamLift
                        || move.anim == MoveAnimKind.DDTSnap || move.anim == MoveAnimKind.BackbreakerRack;
+            bool isFlurry = move.anim == MoveAnimKind.FlurryCombo || move.anim == MoveAnimKind.SubmissionLock;
+            bool isDive = move.anim == MoveAnimKind.DivingDrop;
 
             seq.stageT += dt;
             Vector3 ap = seq.attacker.ragdoll.Position;
@@ -322,50 +337,90 @@ namespace IronFauna.Brawl
             float dist = dir.magnitude;
             Vector3 fwd = dist > 0.05f ? dir / dist : Vector3.forward;
 
-            // Phase A: Lunge in & (for slams) hoist opponent skyward!
-            if (seq.stageT < 0.22f)
+            // Phase A: Lunge / Leap / Clinch Hoist!
+            if (seq.stageT < 0.24f)
             {
-                if (dist > 1.35f && seq.attacker.ghost != null)
+                if (dist > 1.25f && seq.attacker.ghost != null)
                 {
-                    seq.attacker.ghost.transform.position = Vector3.MoveTowards(seq.attacker.ghost.transform.position, tp - fwd * 1.1f, 16f * dt);
+                    float rushSpd = (move.anim == MoveAnimKind.LariatSpear || move.anim == MoveAnimKind.Dropkick || isDive) ? 22f : 16f;
+                    seq.attacker.ghost.transform.position = Vector3.MoveTowards(seq.attacker.ghost.transform.position, tp - fwd * 1.05f, rushSpd * dt);
                 }
-                if (isSlam && !seq.hoistApplied && seq.stageT > 0.08f)
+                if ((isSlam || isDive) && !seq.hoistApplied && seq.stageT > 0.07f)
                 {
                     seq.hoistApplied = true;
-                    seq.target.ragdoll.ApplySpecialImpact(seq.attacker.ragdoll, 0f, Vector3.up * 7.5f, 0.5f, seq.fxColor, null);
+                    if (isSlam)
+                        seq.target.ragdoll.ApplySpecialImpact(seq.attacker.ragdoll, 0f, Vector3.up * 8.6f - fwd * 1.2f, 0.6f, seq.fxColor, null);
+                    else
+                        seq.attacker.ragdoll.ApplySpecialImpact(seq.attacker.ragdoll, 0f, Vector3.up * 8.2f + fwd * 3.5f, 0f, seq.fxColor, null);
                     BoxingSfx.Whoosh(1f);
                 }
             }
-            // Phase B: Impact!
-            else if (!seq.hitApplied)
+
+            // Phase B: Archetype-specific multi-hit or single heavy impact!
+            float dmgScale = !isMulti ? 1.0f : (seq.stageIdx == 0 ? 0.45f : seq.stageIdx == 1 ? 0.50f : 0.85f);
+            bool lastStage = !isMulti || seq.stageIdx == seq.stages.Count - 1;
+
+            if (isFlurry)
             {
-                seq.hitApplied = true;
-                float dmgScale = !isMulti ? 1.0f : (seq.stageIdx == 0 ? 0.45f : seq.stageIdx == 1 ? 0.50f : 0.85f);
+                // 3 crisp rhythmic impacts (Dempsey Roll / Wing Chun / Clinch Knees / Submission torque cranks!)
+                int wantHits = seq.stageT >= 0.42f ? 3 : seq.stageT >= 0.28f ? 2 : seq.stageT >= 0.14f ? 1 : 0;
+                while (seq.hitsLanded < wantHits && !seq.target.ragdoll.IsKO)
+                {
+                    seq.hitsLanded++;
+                    bool finalHit = seq.hitsLanded == 3;
+                    float subDmg = (move.damage * dmgScale) * (finalHit ? 0.44f : 0.28f);
+                    float kd = (finalHit && lastStage) ? move.knockdownSec : (move.isSubmission ? 1.2f : 0f);
+                    Vector3 imp = move.isSubmission
+                        ? Vector3.down * 6.5f
+                        : (fwd * (finalHit ? move.knockback * 0.65f : 2.2f) + Vector3.up * (finalHit ? 3.2f : 0.8f));
+                    seq.target.ragdoll.ApplySpecialImpact(seq.attacker.ragdoll, subDmg, imp, kd, seq.fxColor, finalHit ? move.name : null);
+                    seq.attacker.damageDealt += subDmg;
+                    _lastHitBy[seq.target.ragdoll] = (seq.attacker.ragdoll, Time.time);
+                    BoxingSfx.Impact(finalHit ? 0.92f : 0.65f);
+                    if (finalHit && move.setsUpPin && kd >= 3.2f && !seq.target.ragdoll.IsKO)
+                        SpawnPopup(tp + Vector3.up * 2.5f, "PIN READY! PRESS [E]!", IronFaunaPalette.HazardYellow, 26);
+                }
+            }
+            else if (seq.stageT >= 0.24f && seq.hitsLanded == 0)
+            {
+                seq.hitsLanded = 1;
                 float dmg = move.damage * dmgScale;
-                float kd = (!isMulti || seq.stageIdx == seq.stages.Count - 1) ? move.knockdownSec : 0.6f;
+                float kd = lastStage ? move.knockdownSec : 0.65f;
                 Vector3 imp = isSlam
-                    ? (fwd * (move.knockback * 0.45f) + Vector3.down * 11f)
-                    : (fwd * (move.knockback * 0.72f) + Vector3.up * (move.upwardLift * 0.65f));
+                    ? (fwd * (move.knockback * 0.42f) + Vector3.down * 13.5f)
+                    : (fwd * (move.knockback * 0.78f) + Vector3.up * (move.upwardLift * 0.72f));
 
                 seq.target.ragdoll.ApplySpecialImpact(seq.attacker.ragdoll, dmg, imp, kd, seq.fxColor, move.name);
                 seq.attacker.damageDealt += dmg;
                 _lastHitBy[seq.target.ragdoll] = (seq.attacker.ragdoll, Time.time);
 
-                BoxingSfx.Impact(Mathf.Clamp01(0.65f + dmg / 60f));
-                BoxingFeel.SlowMo(0.55f, isSlam ? 0.14f : 0.08f);
+                // Diving Drop (Frog Splash / Seismic Stomp) also hits any adjacent enemies with AoE mat shockwave!
+                if (isDive)
+                {
+                    foreach (var other in _fighters)
+                    {
+                        if (other == null || other == seq.attacker || other == seq.target || other.out_ || other.ragdoll.IsKO) continue;
+                        if (seq.attacker.team > 0 && other.team == seq.attacker.team) continue;
+                        if ((other.ragdoll.Position - tp).sqrMagnitude < 16f)
+                            other.ragdoll.ApplySpecialImpact(seq.attacker.ragdoll, dmg * 0.55f, Vector3.up * 4.5f, 3.0f, seq.fxColor, "SHOCKWAVE!");
+                    }
+                }
+
+                BoxingSfx.Impact(Mathf.Clamp01(0.68f + dmg / 58f));
+                BoxingFeel.SlowMo(0.52f, (isSlam || isDive) ? 0.16f : 0.08f);
                 if (move.setsUpPin && kd >= 3.2f && !seq.target.ragdoll.IsKO)
                 {
                     SpawnPopup(tp + Vector3.up * 2.5f, "SLAMMED! PRESS [E] TO PIN!", IronFaunaPalette.HazardYellow, 26);
                 }
             }
 
-            float stageDur = isMulti ? 0.40f : 0.46f;
+            float stageDur = isFlurry ? 0.54f : (isMulti ? 0.42f : 0.48f);
             if (seq.stageT >= stageDur)
             {
                 seq.stageIdx++;
                 seq.stageT = 0f;
                 seq.hoistApplied = false;
-                seq.hitApplied = false;
+                seq.hitsLanded = 0;
                 if (seq.stageIdx >= seq.stages.Count) _activeSpecial = null;
             }
         }
@@ -484,36 +539,45 @@ namespace IronFauna.Brawl
             if (_pinOverlayGo != null) _pinOverlayGo.SetActive(false);
         }
 
-        private void RefreshSpecialBarHud(Fighter p1, PilotProfile pilot)
+        private string AbilityLabelFor(PilotProfile pilot, string id, out float staCost)
         {
-            if (_specialBarRoot == null || pilot == null) return;
-            float curSta = p1.ghost != null ? p1.ghost.stamina : 0f;
-            for (int i = 0; i < 4; i++)
+            staCost = 0f;
+            var single = CombatMoveCatalog.Find(id);
+            if (single != null)
             {
-                string id = pilot.equippedSpecials[i];
-                var custom = PilotUpgrades.FindCustomSpecial(pilot, id);
-                var single = custom == null ? CombatMoveCatalog.Find(id) : null;
-                string label = custom != null ? custom.name : (single != null ? single.name : "EMPTY");
-                float sta = 0f;
-                if (custom != null) CombatMoveCatalog.ComputeCustomStats(custom, out _, out sta, out _, out _);
-                else if (single != null) sta = single.staminaCost;
-
-                bool cd = _specialCooldowns[i] > 0f;
-                bool enough = curSta >= sta;
-                if (_specSlotName[i] != null) _specSlotName[i].text = $"[{i + 1}] {label}";
-                if (_specSlotMeta[i] != null)
-                {
-                    _specSlotMeta[i].text = cd ? $"CD {_specialCooldowns[i]:0.0}s" : (enough ? $"READY ({Mathf.RoundToInt(sta)} STA)" : $"LOW STA ({Mathf.RoundToInt(sta)})");
-                    _specSlotMeta[i].color = cd ? IronFaunaPalette.UiTextDim : (enough ? IronFaunaPalette.CyanEnergy : IronFaunaPalette.CrimsonFront);
-                }
-                if (_specSlotBg[i] != null)
-                {
-                    Color accent = custom != null ? CombatMoveCatalog.VfxColor(custom.vfxStyle) : (single != null ? CombatMoveCatalog.StyleColor(single.style) : IronFaunaPalette.UiPanel);
-                    _specSlotBg[i].color = (!cd && enough)
-                        ? IronFaunaPalette.WithAlpha(IronFaunaPalette.Lerp(IronFaunaPalette.UiPanel, accent, 0.25f), 0.90f)
-                        : IronFaunaPalette.WithAlpha(IronFaunaPalette.DarkIron, 0.72f);
-                }
+                staCost = single.staminaCost;
+                return single.name;
             }
+            return id ?? "";
+        }
+
+        /// <summary>Drives the ONE unified bottom-left Scroll-Wheel Ability Card with all unlocked/equipped moves & Custom Specials.</summary>
+        private void UpdateUnifiedAbilityScrollHud()
+        {
+            if (_moveLabel == null || _fighters.Count == 0) return;
+            var p1 = _fighters[0];
+            var pilot = p1 != null ? (p1.pilot ?? PilotStore.ForSlot(0)) : PilotStore.ForSlot(0);
+            var list = BuildUsableAbilityList(pilot);
+            int n = list.Count;
+            if (n == 0) return;
+            int idx = ((_scrollAbilityIdx % n) + n) % n;
+
+            string prev = n > 1 ? AbilityLabelFor(pilot, list[(idx - 1 + n) % n], out _) : "— BUY MORE IN DOJO —";
+            string cur = AbilityLabelFor(pilot, list[idx], out float staCost);
+            string next = n > 1 ? AbilityLabelFor(pilot, list[(idx + 1) % n], out _) : "— VISIT DOJO —";
+
+            float curSta = p1 != null && p1.ghost != null ? p1.ghost.stamina : 0f;
+            bool executing = _activeSpecial != null;
+            bool cd = _specialCooldown > 0f;
+            bool enough = curSta >= staCost;
+
+            string curColor = executing ? "#FFC83A" : (cd ? "#8592A3" : (enough ? "#FFFFFF" : "#FF6464"));
+            string statusTag = executing ? $"<color=#FFC83A>EXECUTING: {_activeSpecial.displayName}</color>"
+                : cd ? $"<color=#8592A3>COOLDOWN {_specialCooldown:0.0}s · SCROLL ({idx + 1}/{n})</color>"
+                : enough ? $"<color=#A9D4FF>SCROLL ({idx + 1}/{n}) · SPACE THROW · {Mathf.RoundToInt(staCost)} STA</color>"
+                : $"<color=#FF6464>LOW STA ({Mathf.RoundToInt(staCost)}) · SCROLL ({idx + 1}/{n})</color>";
+
+            _moveLabel.text = $"<size=14><color=#8592A3>{prev}</color></size>\n<size=24><color={curColor}>{cur}</color></size>\n<size=14><color=#8592A3>{next}</color></size>\n<size=13>{statusTag}</size>";
         }
     }
 }

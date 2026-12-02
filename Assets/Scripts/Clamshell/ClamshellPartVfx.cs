@@ -185,7 +185,9 @@ namespace IronFauna.Clamshell
             var go = new GameObject("Vfx_WeldBurst");
             go.transform.position = worldPos;
             var ps = go.AddComponent<ParticleSystem>();
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
             var main = ps.main;
+            main.playOnAwake = false;
             main.loop = false;
             main.duration = 0.6f;
             main.startLifetime = new ParticleSystem.MinMaxCurve(0.28f, 0.72f);

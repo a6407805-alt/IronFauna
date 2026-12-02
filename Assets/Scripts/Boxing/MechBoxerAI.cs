@@ -10,6 +10,8 @@ namespace IronFauna.Boxing
     public class MechBoxerAI : MonoBehaviour
     {
         [Range(0f, 1f)] public float skill = 0.55f;
+        /// <summary>0 = Bare-Frame Rookie (basic jabs/crosses/hooks only, no parries or limb tears) .. 4 = Full Mastery.</summary>
+        [Range(0, 4)] public int moveTier = 4;
         public float idealRange = 2.7f;
         /// <summary>Keep this far inside the centre (half-size of the floor); &lt;= 0 uses the boxer's ring size.</summary>
         public float edgeHalfSize = 22f;
@@ -81,21 +83,21 @@ namespace IronFauna.Boxing
                     float r = Random.value;
                     if (opp.StrikeUnblockable)
                     {
-                        if (r < 0.25f + skill * 0.6f) { _dodgeAt = Mathf.Max(0.01f, left - 0.06f); }
+                        if (moveTier >= 1 && r < 0.15f + skill * 0.55f) { _dodgeAt = Mathf.Max(0.01f, left - 0.06f); }
                     }
-                    else if (r < skill * 0.42f && _me.stamina > 10f)
+                    else if (moveTier >= 2 && r < skill * 0.40f && _me.stamina > 10f)
                     {
-                        // parry: release, then press the guard just before contact (sloppier timing at low skill)
+                        // parry: unlocked from League 2+ (rookies in League 1 don't pro-parry your jabs!)
                         _parryAt = Mathf.Max(0.01f, left - 0.03f + Random.Range(-0.08f, 0.1f) * (1.1f - skill));
                         _guardT = 0f;
                     }
-                    else if (r < skill * 0.42f + 0.18f + skill * 0.12f && _me.stamina > _me.dodgeCost)
+                    else if (moveTier >= 1 && r < skill * 0.35f + 0.14f + skill * 0.10f && _me.stamina > _me.dodgeCost)
                     {
                         _dodgeAt = Mathf.Max(0.01f, left - 0.05f);
                     }
-                    else if (r < 0.85f)
+                    else if (r < (moveTier == 0 ? 0.38f : 0.78f))
                     {
-                        _guardT = left + 0.55f;
+                        _guardT = left + 0.45f;
                     }
                 }
                 else if (_guardT > 0f) _guardT = Mathf.Max(_guardT, 0.5f);   // already covered: stay covered
@@ -224,40 +226,56 @@ namespace IronFauna.Boxing
                 }
             }
 
-            // grapples: lunge in and grab now and then; once holding, throw, slam or tear something off
+            // grapples: unlocked from moveTier >= 1 (League 1 R1-R2 rookies stick to raw fist-fighting!)
             _grabT -= dt;
-            if (_grabT <= 0f && !_me.Punching && !_me.holding && rested && dist < idealRange + 0.6f && _combo.Count == 0 && Random.value < (0.03f + skill * 0.04f) * dt * 4f)
+            if (moveTier >= 1 && _grabT <= 0f && !_me.Punching && !_me.holding && rested && dist < idealRange + 0.6f && _combo.Count == 0 && Random.value < (0.02f + skill * 0.04f) * dt * 4f)
             {
-                _grabT = Random.Range(1.2f, 2.6f);
+                _grabT = Random.Range(1.2f, 2.4f);
                 _holdT = 0f;
                 _holdActed = false;
             }
             if (_me.holding)
             {
                 _holdT += dt;
-                if (sparring)
+                if (sparring || moveTier == 0)
                 {
-                    // clinch: tie up, a couple of short knees, then break apart
+                    // clinch: tie up, then break apart cleanly
                     if (!_holdActed && _holdT > Random.Range(0.5f, 0.9f)) { _holdActed = true; _grabT = Mathf.Max(_grabT, 0.9f); }
-                    if (_holdActed && _holdT > 1.4f) _grabT = 0f;
+                    if (_holdActed && _holdT > 1.3f) _grabT = 0f;
                 }
                 else if (!_holdActed && _holdT > Random.Range(0.45f, 1.05f))
                 {
                     _holdActed = true;
                     float r = Random.value;
-                    if (r >= 0.18f) _grabT = Mathf.Max(_grabT, 2.1f);               // keep hold long enough to finish the move
-                    if (r < 0.18f) _grabT = 0f;                                    // let go = throw
-                    else if (r < 0.30f) _me.intent.punch = PunchType.Jab;           // throw
-                    else if (r < 0.42f) _me.intent.punch = PunchType.Uppercut;      // powerbomb
-                    else if (r < 0.52f) _me.intent.punch = PunchType.Hook;          // chokeslam
-                    else if (r < 0.60f) _me.intent.punch = PunchType.FrontKick;     // piledriver
-                    else if (r < 0.68f) _me.intent.punch = PunchType.Roundhouse;    // giant swing
-                    else if (r < 0.84f) _me.intent.punch = PunchType.Cross;         // standing limb tear
+                    if (moveTier == 1)
+                    {
+                        // Street brawler: simple push throw only (no piledrivers or limb tears!)
+                        _me.intent.punch = PunchType.Jab;
+                        _grabT = 0f;
+                    }
+                    else if (moveTier == 2)
+                    {
+                        // Circuit fighter: throws & chokeslam / powerbomb, rare tears
+                        if (r < 0.40f) { _me.intent.punch = PunchType.Jab; _grabT = 0f; }
+                        else if (r < 0.72f) { _grabT = Mathf.Max(_grabT, 1.8f); _me.intent.punch = PunchType.Uppercut; }
+                        else { _grabT = Mathf.Max(_grabT, 1.8f); _me.intent.punch = PunchType.Hook; }
+                    }
                     else
                     {
-                        // Jiu-Jitsu ground drag & joint crank on the floor!
-                        _me.intent.sit = true;
-                        _me.intent.punch = PunchType.Cross;
+                        if (r >= 0.18f) _grabT = Mathf.Max(_grabT, 2.1f);               // keep hold long enough to finish the move
+                        if (r < 0.18f) _grabT = 0f;                                    // let go = throw
+                        else if (r < 0.30f) _me.intent.punch = PunchType.Jab;           // throw
+                        else if (r < 0.42f) _me.intent.punch = PunchType.Uppercut;      // powerbomb
+                        else if (r < 0.52f) _me.intent.punch = PunchType.Hook;          // chokeslam
+                        else if (r < 0.60f) _me.intent.punch = PunchType.FrontKick;     // piledriver
+                        else if (r < 0.68f) _me.intent.punch = PunchType.Roundhouse;    // giant swing
+                        else if (r < 0.84f) _me.intent.punch = PunchType.Cross;         // standing limb tear
+                        else
+                        {
+                            // Jiu-Jitsu ground drag & joint crank on the floor!
+                            _me.intent.sit = true;
+                            _me.intent.punch = PunchType.Cross;
+                        }
                     }
                 }
                 if (_holdActed && _holdT > 3.2f) { _grabT = 0f; _me.intent.sit = false; }   // finishers run up to ~1.7 s
@@ -304,10 +322,22 @@ namespace IronFauna.Boxing
                 foreach (var p in gc) _combo.Enqueue(p);
                 return;
             }
-            var c = sparring ? Combos[SparringCombos[Random.Range(0, SparringCombos.Length)]] : Combos[Random.Range(0, Combos.Length)];
+            // Scale AI combo complexity with moveTier (0 = rookie punches only -> 4 = full martial arts arsenal!)
+            int[] pool = sparring ? SparringCombos
+                : moveTier <= 0 ? Tier0Combos
+                : moveTier == 1 ? Tier1Combos
+                : moveTier == 2 ? Tier2Combos
+                : moveTier == 3 ? Tier3Combos
+                : null;
+            var c = pool != null ? Combos[pool[Random.Range(0, pool.Length)]] : Combos[Random.Range(0, Combos.Length)];
             foreach (var p in c) _combo.Enqueue(p);
         }
 
+        // Progressive AI move tiers so rivals grow in abilities alongside the player!
+        private static readonly int[] Tier0Combos = { 0, 1, 2, 4 };                                     // Bare rookie: jabs, crosses, hooks only
+        private static readonly int[] Tier1Combos = { 0, 1, 2, 3, 4, 5, 7, 8 };                         // Street: adds uppercuts & basic kicks
+        private static readonly int[] Tier2Combos = { 2, 3, 4, 5, 6, 7, 8, 9, 12, 17 };                 // Circuit: adds elbows, clinch knees, backfists
+        private static readonly int[] Tier3Combos = { 3, 5, 6, 7, 9, 10, 11, 12, 13, 16, 17 };          // Titan: adds flying knee, superman, takedowns
         // boxing combos, teeps, roundhouses, elbows and clinch knees (no takedowns, flying or spinning moves)
         private static readonly int[] SparringCombos = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 12, 13, 17 };
     }

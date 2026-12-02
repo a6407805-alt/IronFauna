@@ -64,6 +64,7 @@ namespace IronFauna.Gameplay
         public bool hasLeftLeg = true;
         public bool hasRightLeg = true;
         [System.NonSerialized] public Vector3 combatPelvisAngles; // pitch, yaw, roll driven by MechBoxer strikes/kicks
+        [System.NonSerialized] public Vector3 combatPelvisOffset; // rigid pelvis crouch/bob/weave/rise from MechBoxer (0mm waist separation!)
 
         private class LegState
         {
@@ -345,7 +346,7 @@ namespace IronFauna.Gameplay
             _swayX = Mathf.Lerp(_swayX, swayTarget, 1f - Mathf.Exp(-7f * dt));
 
             Transform visual = _builder.visualRoot;
-            visual.localPosition = new Vector3(_swayX, _bodyY, 0f);
+            visual.localPosition = new Vector3(_swayX, _bodyY, 0f) + combatPelvisOffset;
             float limpRoll = oneLeg ? (hasLeftLeg ? -9f : 9f) : 0f;
             visual.localRotation = Quaternion.Euler(combatPelvisAngles.x, combatPelvisAngles.y, combatPelvisAngles.z + limpRoll);
 
@@ -366,6 +367,23 @@ namespace IronFauna.Gameplay
             float arm = swing * armSwingDegrees;
             if (_builder.leftArmRoot != null) _builder.leftArmRoot.localRotation = Quaternion.Euler(arm, 0f, 0f) * _builder.leftArmRoot.localRotation;
             if (_builder.rightArmRoot != null) _builder.rightArmRoot.localRotation = Quaternion.Euler(-arm, 0f, 0f) * _builder.rightArmRoot.localRotation;
+        }
+
+        /// <summary>
+        /// Called by MechBoxer in the same LateUpdate frame so combat knee-bob, crouch, slip, lunge and jump rise
+        /// move the rigid Pelvis (visualRoot) as one solid unit while immediately re-solving all planted legs around
+        /// the fixed HipHub sockets (zero waist separation, zero hip detachment, zero 1-frame foot slip!).
+        /// </summary>
+        public void ApplyCombatPelvisAndSolveLegs(Vector3 offset, Vector3 angles)
+        {
+            combatPelvisOffset = offset;
+            combatPelvisAngles = angles;
+            if (_builder == null || _builder.visualRoot == null || _legs.Count == 0) return;
+            bool oneLeg = hasLeftLeg != hasRightLeg;
+            float limpRoll = oneLeg ? (hasLeftLeg ? -9f : 9f) : 0f;
+            _builder.visualRoot.localPosition = new Vector3(_swayX, _bodyY, 0f) + combatPelvisOffset;
+            _builder.visualRoot.localRotation = Quaternion.Euler(combatPelvisAngles.x, combatPelvisAngles.y, combatPelvisAngles.z + limpRoll);
+            foreach (var leg in _legs) SolveLeg(leg);
         }
 
         // ------------------------------------------------------------------------------- feet helpers
